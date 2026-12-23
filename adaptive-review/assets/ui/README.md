@@ -12,3 +12,5 @@
 按需复制一个模板。用可信序列化器替换脚本中 const DATA= 后、分号前的单行 JSON，编码时把小于号转义成反斜杠 u003c，不拼接用户 HTML 或执行导入文本。只读题目数据，不复制外部脚本。为每份材料设唯一 id、递增 revision，改 title、target、rules 和 items；kind 不变。items 每项必须有唯一字符串 id、chapter、text。按模板设置 points；选择题使用 options 对象（字母键）、multi 布尔值；多小问拆为关联 ID。正式卷不含任何 key、why、back 或暗示答案的规则。即时题库额外需要已核对的 key 字母数组与 why；闪卡使用 back。新卷生成后核对题源、总分、目标与答案映射，试答并恢复一次。界面示例的来源为 AI 模拟，真实题源另存课程档案。
 
 页面快照格式 adaptive-ui-1.2，包含 data、answers、history、题序和轮次，仅适合原页面恢复。快照不等于课程总档。网页没有聊天桥接，不知道页外是否获得提示；受助卷将快照连同题号和提示等级交给导师核对，不能直接当独立成绩。共享瞬时库前注意其中含答案。
+
+仓库维护者请修改根目录 tools/ui.html.in 或 tools/examples.json，再运行 python tools/build.py 同步五个页面。独立使用者可直接打开 HTML，定制时只替换 DATA。

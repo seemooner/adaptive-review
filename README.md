@@ -1,6 +1,8 @@
 # Adaptive Review · 自适应复习系统
 
-**v1.2.1** · 面向大学课程学习、考试复习、真题训练和长期知识掌握的跨平台 AI Skill。
+[![CI](https://github.com/seemooner/adaptive-review/actions/workflows/ci.yml/badge.svg)](https://github.com/seemooner/adaptive-review/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/seemooner/adaptive-review)](https://github.com/seemooner/adaptive-review/releases/latest)
+
+**v1.2.2** · 面向大学课程学习、考试复习、真题训练和长期知识掌握的跨平台 AI Skill。
 
 Adaptive Review is a modular, platform-aware study and exam-preparation skill with source indexing, guided learning, assessments and progress tracking.
 
@@ -8,10 +10,10 @@ Adaptive Review is a modular, platform-aware study and exam-preparation skill wi
 
 | 版本 | 适用环境 | 入口 / 下载 |
 | --- | --- | --- |
-| 完整版 | ChatGPT、Codex 或其他支持技能文件和可选代码执行的环境 | [SKILL.md](adaptive-review/SKILL.md) · [ZIP](downloads/adaptive-review-v1.2.1.zip) |
-| Gemini Mobile 无代码版 | Gemini 移动端，尤其是关联 NotebookLM 且无法执行脚本的会话 | [SKILL.md](gemini-mobile/SKILL.md) · [ZIP](downloads/adaptive-review-gemini-mobile-v1.2.1.zip) |
+| 完整版 | ChatGPT、Codex 或其他支持技能文件和可选代码执行的环境 | [SKILL.md](adaptive-review/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.2.2/adaptive-review-v1.2.2.zip) |
+| Gemini Mobile 无代码版 | Gemini 移动端，尤其是关联 NotebookLM 且无法执行脚本的会话 | [SKILL.md](gemini-mobile/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.2.2/adaptive-review-gemini-mobile-v1.2.2.zip) |
 
-[SHA-256 校验值](downloads/SHA256SUMS.txt)
+[SHA-256 校验值](https://github.com/seemooner/adaptive-review/releases/download/v1.2.2/SHA256SUMS.txt)
 
 ## 核心功能
 
@@ -24,10 +26,18 @@ Adaptive Review is a modular, platform-aware study and exam-preparation skill wi
 
 ## 快速开始
 
-1. 下载适合的平台版本并解压。平台支持导入 Skill 时，按该平台入口导入相应文件夹或 ZIP。
-2. 如果平台仅支持项目指令与附件，将对应 `SKILL.md` 作为项目/助手指令，完整版保留参考模块路径；无代码版是一份自包含文件。
-3. 关联课程资料，并发送类似指令：  
-   > 开始复习动物育种学，先整理可访问的课程资料，确定重点和知识地图。章节检测采用整组作答，交卷后评分。
+- Codex 用户可将完整版目录复制到项目的 `.agents/skills/adaptive-review/`，确认该目录下直接包含 SKILL.md，再打开新会话调用 `$adaptive-review`。
+- ChatGPT 用户可新建项目，在项目设置中粘贴 [MOBILE.txt](adaptive-review/MOBILE.txt) 作为轻量指令。要用完整规则，请把 SKILL.md 与 references 下的文档加入项目来源，并在指令中指定先读 SKILL.md、再按模块编号检索。仅在支持代码执行时使用脚本。
+- Gemini 手机端请打开对应的 NotebookLM 笔记本或在 Gemini 的添加来源菜单选择该笔记本，附上无代码版 SKILL.md 并要求按其规则复习。若账号没有关联入口，直接附上可分享的课件和规则文件。MOBILE.txt 只提供简短提示，Gemini 版包含详细的评分、资料索引与恢复规则。
+
+### 一次示例对话
+
+> 学生　根据第一章课件出两道单选，交卷前保密答案。  
+> 导师　1. 哪一项描述效率？A 用更少投入完成任务 B 达成目标。2. 哪一项描述效果？A 减少投入 B 达成目标。  
+> 学生　1A 2A，先存草稿。  
+> 导师　本轮暂记 1A、2A，尚未评分。  
+> 学生　正式交卷。  
+> 导师　得分 1/2。第 2 题应选 B。效果看目标是否达成。保留本轮原答，另开一题复测。
 
 Gemini 与 NotebookLM 关联场景可直接使用无代码版，不要求 Python、JavaScript 或文件系统权限。仅上传 ZIP 不代表已安装或已运行。实际交互、来源读取和持久化能力依平台而定。
 
@@ -37,6 +47,7 @@ Python 3.10+，依赖 `jsonschema[format]>=4.18`。
 
 ```bash
 cd adaptive-review
+python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 python scripts/validate_progress.py assets/progress-template.json
 ```
@@ -45,10 +56,19 @@ python scripts/validate_progress.py assets/progress-template.json
 
 ## 验证与限制
 
-- v1.2.1 原有 27 项 Python 回归测试已通过。
+从仓库根目录运行 `python tools/build.py --check` 和 `node tools/test-ui.cjs` 检查生成文件与答卷恢复。测试状态见页首 CI。
+
+### 维护与发布
+
+1. 编辑 tools/ui.html.in 或 tools/examples.json 后运行 `python tools/build.py`，提交五份生成页面。
+2. 修改教学规则后逐条对照 Gemini 单文件，保留无代码限制，核对资料增量、原答锁定和复测。同步 VERSION、两版标题、描述、README 与更新记录后运行 `python tools/build.py --reviewed`。摘要检查只能提示有变更，语义仍需人工复核。
+3. 主分支测试通过后，工作流为尚未发布的版本生成两个 ZIP 和 SHA256SUMS.txt。下载三份附件后执行 `sha256sum -c SHA256SUMS.txt`。发布进行中可从 Code → Download ZIP 获取源码。
+
+### 使用边界
+
 - HTML 页面需要支持 JavaScript 的浏览器，示例题不是真题；正式网页提交只锁定答卷，不自动回传模型评分。
 - Gemini/NotebookLM 资料分类与移动端交互尚需目标客户端验收；索引仅覆盖实际可见资料，不保证后台扫描或跨端自动同步。
-- 本仓库只发布 Skill 和示例模板，不包含个人课程原件、私人学习档案或账号凭据。发布 ZIP 额外附带 MIT 许可证，原教学规则及程序未改动。
+- 本仓库只发布 Skill 和示例模板，不包含个人课程原件、私人学习档案或账号凭据。发布 ZIP 额外附带 MIT 许可证，档案格式沿用 1.2。
 
 ## 许可证
 

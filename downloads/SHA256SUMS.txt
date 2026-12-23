@@ -1,2 +1,0 @@
-d0e532f1abfb436dc9932cba94ce88f1a197a6e6c9295d90f894881be77a04a5  adaptive-review-gemini-mobile-v1.2.1.zip
-94ff60eb9945a4ab35e43f9e44138ed047deafb961b9e76de504cf73d4c2c820  adaptive-review-v1.2.1.zip

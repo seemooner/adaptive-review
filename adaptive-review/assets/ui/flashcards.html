@@ -24,6 +24,35 @@ const {kind,items}=DATA, formal=['quiz-group','answer-sheet'].includes(kind), ba
 let s={format:'adaptive-ui-1.2',data:DATA,answers:{},history:[],round:1,current:0,fold:[],star:[],order:items.map((_,i)=>i),filters:['全部','全部章节','全部题型'],state:'draft',receipt:null},feed=null;
 $('title').textContent=DATA.title;
 const filled=v=>Array.isArray(v)?v.length>0:!!v?.trim(), key=i=>'q'+i, ans=i=>s.answers[key(i)],done=i=>filled(ans(i));
+function validateSheet(d){
+ function check(a){
+   if(!a||typeof a!=='object'||Array.isArray(a))throw Error();
+   for(const [k,v] of Object.entries(a)){
+     const i=Number(k.slice(1)),q=items[i];
+     if(!q||k!==key(i))throw Error();
+     if(q.options){
+       if(!Array.isArray(v)||(!q.multi&&v.length>1)||new Set(v).size!==v.length||
+          !v.every(x=>typeof x==='string'&&Object.hasOwn(q.options,x)))throw Error();
+     }else if(typeof v!=='string')throw Error();
+   }
+ }
+ check(d.answers);
+ if(!formal)return;
+ const locked=d.receipt!==null,ids=new Set();
+ if(d.state!==(locked?'pending':'draft')||d.history.length!==d.round-(locked?0:1))throw Error();
+ d.history.forEach((h,i)=>{
+   check(h.answers);
+   const id=h.receipt?.id;
+   if(h.round!==i+1||typeof id!=='string'||!id||ids.has(id)||!Number.isFinite(Date.parse(h.receipt.at)))throw Error();
+   ids.add(id);
+ });
+ if(locked){
+   const h=d.history.at(-1);
+   if(h.receipt.id!==d.receipt.id||h.receipt.at!==d.receipt.at||
+     JSON.stringify(h.answers)!==JSON.stringify(d.answers))throw Error();
+ }
+}
+// end validation
 function head(txt,a,n){$('info').textContent=txt;$('bar').max=n||1;$('bar').value=a}
 function refresh(){const n=items.filter((_,i)=>done(i)).length;
  head((s.receipt?'已交待批':'正式测评 · 第 '+s.round+' 轮')+'　'+n+'/'+items.length+' 已答 · 剩 '+(items.length-n)+' 题 · '+items.reduce((a,q)=>a+q.points,0)+' 分 / 目标 '+DATA.target,n,items.length);
@@ -48,7 +77,12 @@ function paper(){
  refresh();btn(a,'全部展开',()=>document.querySelectorAll('main details').forEach(x=>x.open=true));
  if(!s.receipt)btn(a,'确认交卷',()=>{if(s.receipt)return;let count=items.filter((_,i)=>!done(i)).length;
  if(!confirm('还有 '+count+' 题未答。确认锁定本轮？交卷后请导出回传批改。'))return;
- s.state='pending';s.receipt={id:crypto.randomUUID(),at:now()};s.history.push({round:s.round,answers:structuredClone(s.answers),receipt:s.receipt});render()},'primary');
+ let receipt,answers;
+ try{
+   const id=crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+   receipt={id,at:now()};answers=JSON.parse(JSON.stringify(s.answers));
+ }catch{return show('无法生成交卷回执，草稿保留。请先导出备份。')}
+ s.history.push({round:s.round,answers,receipt});s.receipt=receipt;s.state='pending';render()},'primary');
  else{el('p','已锁定本轮 · '+s.receipt.at+'\n下载或复制答卷，发给导师批改。此页面不自动发送。',$('main'),'answer');
  btn(a,'另开一轮',()=>{s.round++;s.receipt=null;s.state='draft';s.answers={};s.fold=[];s.current=0;render()})}}
 function practice(){
@@ -104,8 +138,8 @@ $('file').onchange=async e=>{let file=e.target.files[0];e.target.value='';if(!fi
  let d=JSON.parse(await file.text());
  if(dash){if(!(d.schema_version==='1.2'&&d.meta&&Array.isArray(d.attempts)&&Array.isArray(d.topics)&&Array.isArray(d.unfinished_tasks))&&!(d.data?.kind==='question-bank'&&Array.isArray(d.history)))throw Error();feed=d;dashboard();render();return}
  if(d.format!==s.format||JSON.stringify(d.data)!==JSON.stringify(DATA)||!Array.isArray(d.order)||d.order.length!==items.length||!items.every((q,i)=>d.order.includes(i))||!d.order.includes(d.current)||!Number.isInteger(d.round)||d.round<1||!Array.isArray(d.history)||!Array.isArray(d.fold)||!Array.isArray(d.star)||!Array.isArray(d.filters)||!d.answers||typeof d.answers!=='object')throw Error();
- for(let [k,v] of Object.entries(d.answers)){let q=items[Number(k.slice(1))];if(!q||!/^q\d+$/.test(k)||(q.options?(!Array.isArray(v)||!v.every(x=>Object.hasOwn(q.options,x))):typeof v!=='string'))throw Error()}
- if(formal&&(d.receipt?(d.state!=='pending'||!d.receipt.id||!d.history.some(h=>h.receipt.id===d.receipt.id&&h.round===d.round&&JSON.stringify(h.answers)===JSON.stringify(d.answers))):d.state!=='draft'))throw Error();
+ validateSheet(d);
+
  if(!confirm('恢复第 '+d.round+' 轮会替换本页状态，请先备份当前输入。继续？'))return;
  let prev=s;try{s=d;render()}catch(err){s=prev;render();throw err}show('已恢复至本页。')
  }catch{show('文件不匹配或记录不完整，请核对版本和题组。')}};

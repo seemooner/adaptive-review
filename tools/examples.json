@@ -1,0 +1,248 @@
+{
+  "flashcards": {
+    "kind": "flashcards",
+    "id": "demo-flashcards",
+    "revision": 1,
+    "title": "回忆卡 · 单位换算",
+    "items": [
+      {
+        "id": "m1",
+        "text": "1 kg 等于多少 g？",
+        "chapter": "单位",
+        "back": "1 kg = 1000 g。"
+      },
+      {
+        "id": "m3",
+        "text": "250 mL 等于多少 L？",
+        "chapter": "单位",
+        "back": "除以 1000。"
+      },
+      {
+        "id": "m4",
+        "text": "20 的 15% 是多少？",
+        "chapter": "比例",
+        "back": "20 × 0.15 = 3。"
+      }
+    ],
+    "target": 0,
+    "rules": "模拟题 · 按小问记录过程，交卷后导出供批改。"
+  },
+  "dashboard": {
+    "kind": "dashboard",
+    "id": "demo-dashboard",
+    "revision": 1,
+    "title": "学习进度",
+    "items": [],
+    "target": 0,
+    "rules": "模拟题 · 按小问记录过程，交卷后导出供批改。"
+  },
+  "question-bank": {
+    "kind": "question-bank",
+    "id": "demo-question-bank",
+    "revision": 1,
+    "title": "随练 · 单位与比例",
+    "items": [
+      {
+        "id": "m1",
+        "text": "1 kg 等于多少 g？",
+        "chapter": "单位",
+        "options": {
+          "A": "10",
+          "B": "100",
+          "C": "1000"
+        },
+        "key": [
+          "C"
+        ],
+        "multi": false,
+        "why": "1 kg = 1000 g。",
+        "points": 2
+      },
+      {
+        "id": "m2",
+        "text": "下列哪些和 0.25 相等？",
+        "chapter": "比例",
+        "options": {
+          "A": "25%",
+          "B": "1/4",
+          "C": "2.5%"
+        },
+        "key": [
+          "A",
+          "B"
+        ],
+        "multi": true,
+        "why": "25% = 25/100 = 1/4。",
+        "points": 2
+      },
+      {
+        "id": "m3",
+        "text": "250 mL 等于多少 L？",
+        "chapter": "单位",
+        "options": {
+          "A": "0.25",
+          "B": "2.5",
+          "C": "25"
+        },
+        "key": [
+          "A"
+        ],
+        "multi": false,
+        "why": "除以 1000。",
+        "points": 2
+      },
+      {
+        "id": "m4",
+        "text": "20 的 15% 是多少？",
+        "chapter": "比例",
+        "options": {
+          "A": "2",
+          "B": "3",
+          "C": "4"
+        },
+        "key": [
+          "B"
+        ],
+        "multi": false,
+        "why": "20 × 0.15 = 3。",
+        "points": 2
+      }
+    ],
+    "target": 0,
+    "rules": "模拟题 · 按小问记录过程，交卷后导出供批改。"
+  },
+  "quiz-group": {
+    "kind": "quiz-group",
+    "id": "demo-quiz-group",
+    "revision": 1,
+    "title": "章节检测 · 基础统计",
+    "items": [
+      {
+        "id": "t1",
+        "text": "2、4、6 的平均值是？",
+        "chapter": "基础统计",
+        "multi": false,
+        "options": {
+          "A": "2",
+          "B": "4",
+          "C": "6"
+        },
+        "points": 2
+      },
+      {
+        "id": "t2",
+        "text": "一组数都加 3，哪些量不变？",
+        "chapter": "基础统计",
+        "multi": true,
+        "options": {
+          "A": "方差",
+          "B": "平均数",
+          "C": "标准差"
+        },
+        "points": 2
+      },
+      {
+        "id": "t3",
+        "text": "3、5、9 的中位数是？",
+        "chapter": "基础统计",
+        "multi": false,
+        "options": {
+          "A": "3",
+          "B": "5",
+          "C": "9"
+        },
+        "points": 2
+      },
+      {
+        "id": "t4",
+        "text": "独立事件概率各为 0.5，同时发生的概率是？",
+        "chapter": "基础统计",
+        "multi": false,
+        "options": {
+          "A": "0.25",
+          "B": "0.5",
+          "C": "1"
+        },
+        "points": 2
+      },
+      {
+        "id": "t5",
+        "text": "以下哪些可表示离散程度？",
+        "chapter": "基础统计",
+        "multi": true,
+        "options": {
+          "A": "极差",
+          "B": "方差",
+          "C": "中位数"
+        },
+        "points": 2
+      },
+      {
+        "id": "t6",
+        "text": "样本为 8、8、8，标准差为？",
+        "chapter": "基础统计",
+        "multi": false,
+        "options": {
+          "A": "0",
+          "B": "1",
+          "C": "8"
+        },
+        "points": 2
+      },
+      {
+        "id": "t7",
+        "text": "频数为 6，总数为 30，频率是？",
+        "chapter": "基础统计",
+        "multi": false,
+        "options": {
+          "A": "5%",
+          "B": "20%",
+          "C": "50%"
+        },
+        "points": 2
+      },
+      {
+        "id": "t8",
+        "text": "2、3、3、5 的众数是？",
+        "chapter": "基础统计",
+        "multi": false,
+        "options": {
+          "A": "2",
+          "B": "3",
+          "C": "5"
+        },
+        "points": 2
+      }
+    ],
+    "target": 12,
+    "rules": "模拟题 · 多选须全对，错选或漏选不得分。"
+  },
+  "answer-sheet": {
+    "kind": "answer-sheet",
+    "id": "demo-answer-sheet",
+    "revision": 1,
+    "title": "计算专项 · 选择反应",
+    "items": [
+      {
+        "id": "p1",
+        "text": "已知选择差为 12 kg，狭义遗传力为 0.30。列出预测一代选择反应的公式、适用前提与符号含义。",
+        "points": 6,
+        "chapter": "数量遗传"
+      },
+      {
+        "id": "p2",
+        "text": "代入上题数据，给出计算过程、结果与单位。",
+        "points": 8,
+        "chapter": "数量遗传"
+      },
+      {
+        "id": "p3",
+        "text": "其他条件相同，若选择差增加一倍，预测选择反应怎样变化？说明理由。",
+        "points": 6,
+        "chapter": "数量遗传"
+      }
+    ],
+    "target": 16,
+    "rules": "模拟题 · 按小问记录过程，交卷后导出供批改。"
+  }
+}

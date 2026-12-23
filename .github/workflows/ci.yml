@@ -1,0 +1,49 @@
+name: CI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.10', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r adaptive-review/requirements.txt
+      - run: python -m unittest discover -s tests -v
+        working-directory: adaptive-review
+      - run: python adaptive-review/scripts/validate_progress.py adaptive-review/assets/progress-template.json
+      - run: python tools/build.py --check
+      - run: node tools/test-ui.cjs
+  release:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.repository == 'seemooner/adaptive-review'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Publish missing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          old=b85a5717a3ba630c31cbf2a0ea287d1f7dee4d68
+          if ! gh release view v1.2.1 >/dev/null 2>&1; then
+            git archive "$old" downloads | tar -x
+            (cd downloads && sha256sum -c SHA256SUMS.txt)
+            gh release create v1.2.1 downloads/* --target "$old" --title 'Adaptive Review v1.2.1' --notes '智能资料管理与 Gemini 移动版' --latest=false
+          fi
+          tag="v$(cat VERSION)"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            mkdir dist
+            git archive --format=zip -o "dist/adaptive-review-$tag.zip" HEAD adaptive-review
+            git archive --format=zip -o "dist/adaptive-review-gemini-mobile-$tag.zip" HEAD:gemini-mobile
+            (cd dist && sha256sum *.zip > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
+            gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Adaptive Review $tag" --generate-notes
+          fi
