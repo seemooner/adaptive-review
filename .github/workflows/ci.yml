@@ -4,10 +4,16 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        python: ['3.10', '3.12']
+        include:
+          - os: ubuntu-latest
+            python: '3.10'
+          - os: ubuntu-latest
+            python: '3.12'
+          - os: windows-latest
+            python: '3.12'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -48,7 +54,7 @@ jobs:
           if ! gh release view "$tag" >/dev/null 2>&1; then
             mkdir dist
             git archive --format=zip -o "dist/adaptive-review-$tag.zip" HEAD adaptive-review
-            git archive --format=zip -o "dist/adaptive-review-gemini-mobile-$tag.zip" HEAD:gemini-mobile
+            git archive --format=zip --prefix=adaptive-review-gemini-mobile/ -o "dist/adaptive-review-gemini-mobile-$tag.zip" HEAD:gemini-mobile
             (cd dist && sha256sum *.zip > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
             gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Adaptive Review $tag" --generate-notes
           fi

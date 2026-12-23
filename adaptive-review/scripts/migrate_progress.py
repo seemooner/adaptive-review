@@ -9,11 +9,14 @@ def migrate(source):
     check(d.get('schema_version')=='1.1','只接受 1.1；请保留原件')
     d['schema_version']='1.2'
     m=d['meta']
+    check(isinstance(m,dict) and m.get('track') in ('course_learning','exam_review'),'旧档案缺少有效 track，请保留原件并人工复核')
     m['strategy']='sprint' if m['track']=='exam_review' else 'long_term'
     m['sprint_level']=None
     m['interaction_mode']='quiz_group' if d.get('quiz') else 'dialogue'
     m['feedback_mode']=(d.get('quiz') or {}).get('feedback_mode','none')
-    d['legacy_notes']=d.pop('corrections',[])
+    old_corr=d.pop('corrections',[])
+    check(isinstance(old_corr,list) and all(isinstance(x,str) for x in old_corr),'旧更正格式不符，请保留原件并人工复核')
+    d['legacy_notes']=old_corr
     d['corrections']=[]
     for a in d['attempts']:
         if a['status']!='draft' and a.get('score') is None:

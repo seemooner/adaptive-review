@@ -68,3 +68,40 @@ class Regression(unittest.TestCase):
     def test_stale_draft(self):
         self.q.update(state='draft',current_round=2)
         self.bad()
+
+    def test_zero_point_not_proficient(self):
+        self.q['questions'][0]['points']=0
+        self.a.update(status='submitted',score=0,max_score=0,grading_basis='simulated_rubric',submitted_at=self.now)
+        self.t.update(mastery='proficient',evidence_attempt_ids=['a'])
+        self.bad()
+
+    def test_prior_round_completeness(self):
+        self.q['questions'].append(dict(self.q['questions'][0],id='q2',prompt='变式'))
+        self.q['question_order'].append('q2')
+        self.q.update(state='draft',current_round=2)
+        self.a.update(status='pending',submitted_at=self.now)
+        self.bad()
+        self.d['attempts'].append(dict(self.a,id='a2',question_id='q2'))
+        validate(self.d)
+
+    def test_merge_legacy_and_conflict(self):
+        from merge_progress import merge
+        self.d['legacy_notes']=['旧注1']
+        other=deepcopy(self.d)
+        other['legacy_notes']=['旧注2']
+        merged=merge(self.d,other)
+        self.assertEqual(merged['legacy_notes'],['旧注1','旧注2'])
+        self.assertEqual(len(merged['attempts']),1)
+        other['attempts'][0]['original_answer']='冲突草稿'
+        with self.assertRaisesRegex(ValueError,'作答记录冲突: a'):
+            merge(self.d,other)
+
+    def test_migrate_invalid_legacy_fields(self):
+        bad_track=deepcopy(self.d)
+        bad_track['schema_version']='1.1'
+        bad_track['meta'].pop('track')
+        self.assertRaises(ValueError,migrate,bad_track)
+        bad_corr=deepcopy(self.d)
+        bad_corr['schema_version']='1.1'
+        bad_corr['corrections']=[{'reason':'obj'}]
+        self.assertRaises(ValueError,migrate,bad_corr)

@@ -83,6 +83,12 @@ def validate(d):
                        (a['status']=='draft' and a['round']!=quiz.get('current_round')))
                       for a in attempts.values()),'题组包含未来轮次或旧草稿')
         check('current_round' in quiz,'缺少题组轮次')
+        for r in range(1, quiz['current_round']):
+            prev=[a for a in attempts.values() if a['question_id'] in quiz['question_order'] and a['round']==r]
+            check(prev,'历史轮次缺失')
+            check(all(a['status'] in ('pending','submitted','retested') and a.get('submitted_at') for a in prev),'历史轮次状态无效')
+            if quiz['feedback_mode']=='formal':
+                check(len(prev)==len(quiz['questions']),'历史正式轮次不完整')
         records=[a for a in attempts.values() if a['question_id'] in quiz['question_order'] and a['round']==quiz['current_round']]
         if state in ('graded','pending','archived'):
             sid=quiz.get('submission_id')
@@ -100,7 +106,13 @@ def validate(d):
         for i in t.get('evidence_attempt_ids',[]):
             a=attempts.get(i)
             check(a and t['id'] in questions[a['question_id']]['topic_ids'] and a['status'] in ('submitted','retested') and not a.get('invalidated'),'无效证据')
-            if not any(q==a['question_id'] and r<=a['round'] for q,r in exposed) and a['hint_level']==0 and a.get('score') and a['score']==a.get('max_score') and a['original_answer'].strip():
+            max_score=a.get('max_score')
+            score=a.get('score')
+            if (not any(q==a['question_id'] and r<=a['round'] for q,r in exposed)
+                    and a['hint_level']==0
+                    and isinstance(max_score,(int,float)) and not isinstance(max_score,bool) and max_score>0
+                    and isinstance(score,(int,float)) and not isinstance(score,bool) and score==max_score
+                    and a['original_answer'].strip()):
                 good.append((date(a['submitted_at']),a['question_id'],a.get('delayed_variant',False)))
         delayed=[b for b in good if b[2] and any(b[0]-a[0]>=timedelta(days=1) and a[1]!=b[1] for a in good)]
         if t['mastery']=='mastered':

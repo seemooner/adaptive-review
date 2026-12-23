@@ -25,7 +25,7 @@
       }
     ],
     "target": 0,
-    "rules": "模拟题 · 按小问记录过程，交卷后导出供批改。"
+    "rules": "模拟题 · 先回忆再翻面，自评结果仅用于安排复测，不计作独立成绩。"
   },
   "dashboard": {
     "kind": "dashboard",
@@ -34,7 +34,7 @@
     "title": "学习进度",
     "items": [],
     "target": 0,
-    "rules": "模拟题 · 按小问记录过程，交卷后导出供批改。"
+    "rules": "本地只读看板 · 导入 1.2 课程档案或题库快照查看统计。"
   },
   "question-bank": {
     "kind": "question-bank",
@@ -109,7 +109,7 @@
       }
     ],
     "target": 0,
-    "rules": "模拟题 · 按小问记录过程，交卷后导出供批改。"
+    "rules": "模拟题 · 选择后立即核对答案与解析，错题可反复重做。"
   },
   "quiz-group": {
     "kind": "quiz-group",
