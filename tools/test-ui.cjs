@@ -1,16 +1,96 @@
 const fs=require('node:fs'),assert=require('node:assert/strict'),vm=require('node:vm');
-const html=fs.readFileSync('adaptive-review/assets/ui/quiz-group.html','utf8');
-const js=html.split('<script>').pop().split('</script>')[0];
-new vm.Script(js);
-const check=vm.runInNewContext(js.match(/const DATA=.*;/)[0]+
-  'const items=DATA.items,formal=true,key=i=>"q"+i;'+js.slice(js.indexOf('function validateSheet'),js.indexOf('// end validation'))+';validateSheet');
-const answers={q0:['A']},receipt={id:'a',at:'2026-12-23T00:00:00Z'};
-const draft={round:1,answers,state:'draft',receipt:null,history:[]};
-check(draft);
-const submitted={...draft,state:'pending',receipt,history:[{round:1,receipt,answers}]};
-check(submitted);
-check({...draft,round:2,history:submitted.history});
-for(const bad of [{q0:['A','B']},{q0:['A','A']},{q00:['A']},{q0:['Z']},[]])
-  assert.throws(()=>check({...draft,answers:bad}));
-assert.throws(()=>check({...submitted,answers:{}}));
-assert.throws(()=>check({...draft,round:2,history:[]}));
+
+function loadPage(name){
+  const html=fs.readFileSync(`adaptive-review/assets/ui/${name}.html`,'utf8');
+  const js=html.split('<script>').pop().split('</script>')[0];
+  new vm.Script(js,{filename:`${name}.html`});
+  const data=vm.runInNewContext(js.match(/const DATA=.*;/)[0]+';DATA');
+  const slice=js.slice(js.indexOf('function has('),js.indexOf('// end validation'));
+  const check=vm.runInNewContext(
+    js.match(/const DATA=.*;/)[0]+
+    `const items=DATA.items,formal=['quiz-group','answer-sheet'].includes(DATA.kind),key=i=>"q"+i;`+
+    slice+';validateSheet'
+  );
+  return {data,check};
+}
+
+const at='2026-12-23T00:00:00Z';
+const receipt={id:'a',at};
+
+// 1. quiz-group
+{
+  const {check}=loadPage('quiz-group');
+  const answers={q0:['A'],q1:['A','C']};
+  const draft={round:1,answers,state:'draft',receipt:null,history:[]};
+  check(draft);
+  const submitted={...draft,state:'pending',receipt,history:[{round:1,receipt,answers:{q1:['A','C'],q0:['A']}}]};
+  check(submitted);
+  check({...draft,round:2,history:submitted.history});
+  check({...draft,fold:[0,7],star:[],filters:['全部','全部章节','全部题型']});
+  for(const bad of [{q0:['A','B']},{q0:['A','A']},{q00:['A']},{q0:['Z']},[]])
+    assert.throws(()=>check({...draft,answers:bad}));
+  assert.throws(()=>check({...submitted,answers:{}}));
+  assert.throws(()=>check({...draft,round:2,history:[]}));
+  for(const bad of [[99],[0,0],'0'])
+    assert.throws(()=>check({...draft,fold:bad}));
+  for(const bad of [[99],[-1],'1'])
+    assert.throws(()=>check({...draft,star:bad}));
+  for(const bad of [['全部'],[1,'全部章节','全部题型']])
+    assert.throws(()=>check({...draft,filters:bad}));
+}
+
+// 2. answer-sheet
+{
+  const {check}=loadPage('answer-sheet');
+  const answers={q0:'R = h²S\n0.30 × 12 = 3.6 kg'};
+  const draft={round:1,answers,state:'draft',receipt:null,history:[]};
+  check(draft);
+  check({...draft,state:'pending',receipt,history:[{round:1,receipt,answers}]});
+  assert.throws(()=>check({...draft,answers:{q0:['A']}}));
+  assert.throws(()=>check({...draft,state:'pending',receipt,history:[null]}));
+}
+
+// 3. question-bank
+{
+  const {data,check}=loadPage('question-bank');
+  const okHist=[{i:0,id:data.items[0].id,answer:['C'],ok:true,at}];
+  const base={answers:{},history:okHist,star:[0],fold:[],filters:['错题',data.items[0].chapter,'单选']};
+  check(base);
+  for(const bad of [
+    [null],
+    [{i:99,id:'x',answer:['A'],ok:true,at}],
+    [{i:0,id:'wrong',answer:['C'],ok:true,at}],
+    [{i:0,id:data.items[0].id,answer:['Z'],ok:true,at}],
+    [{i:0,id:data.items[0].id,answer:['A','C'],ok:true,at}],
+    [{i:0,id:data.items[0].id,answer:['C'],ok:'yes',at}],
+    [{i:0,id:data.items[0].id,answer:['C'],ok:true,at:'invalid'}],
+  ]) assert.throws(()=>check({...base,history:bad}));
+  for(const bad of [
+    ['未知','全部章节','全部题型'],
+    ['全部','不存在章节','全部题型'],
+    ['全部','全部章节','简答'],
+  ]) assert.throws(()=>check({...base,filters:bad}));
+  assert.throws(()=>check({...base,star:[99]}));
+}
+
+// 4. flashcards
+{
+  const {data,check}=loadPage('flashcards');
+  const base={answers:{},history:[{i:0,id:data.items[0].id,self:'稳固',at}],star:[],fold:[],filters:['全部','全部章节','全部题型']};
+  check(base);
+  for(const self of ['忘记','犹豫','稳固'])
+    check({...base,history:[{i:0,id:data.items[0].id,self,at}]});
+  for(const bad of [
+    [null],
+    [{i:0,id:data.items[0].id,self:'很好',at}],
+    [{i:0,id:'wrong',self:'稳固',at}],
+    [{i:0,id:data.items[0].id,self:'稳固',at:'bad'}],
+  ]) assert.throws(()=>check({...base,history:bad}));
+  assert.throws(()=>check({...base,answers:{q0:'x'}}));
+}
+
+// 5. dashboard
+{
+  const {data}=loadPage('dashboard');
+  assert.ok(!data.rules.includes('按小问记录过程'));
+}
