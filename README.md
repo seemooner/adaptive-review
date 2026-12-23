@@ -41,6 +41,15 @@ Adaptive Review is a modular, platform-aware study and exam-preparation skill wi
 
 Gemini 与 NotebookLM 关联场景可直接使用无代码版，不要求 Python、JavaScript 或文件系统权限。仅上传 ZIP 不代表已安装或已运行。实际交互、来源读取和持久化能力依平台而定。
 
+### 界面预览（内置模拟题）
+
+以下为单文件 HTML 在浏览器中的实际截图，不是 ChatGPT 或 Gemini 客户端原生界面。解压完整版后可直接打开对应页面体验。
+
+| 正式题组（草稿、跳题、确认交卷） | 闪卡（翻面、自评） |
+| --- | --- |
+| <img src="docs/screenshots/quiz-group.png" alt="正式题组示例：选择答案、暂存和跳题" width="350"> | <img src="docs/screenshots/flashcards.png" alt="闪卡示例：翻面查看答案并进行自评" width="350"> |
+| [题组 HTML](adaptive-review/assets/ui/quiz-group.html) | [闪卡 HTML](adaptive-review/assets/ui/flashcards.html) |
+
 ## 可选本地工具（完整版）
 
 Python 3.10+，依赖 `jsonschema[format]>=4.18`。
