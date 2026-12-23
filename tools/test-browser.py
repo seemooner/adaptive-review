@@ -1,0 +1,246 @@
+"""Exercise the five standalone demo pages in real Chromium.
+
+Run from any directory after installing playwright and its Chromium browser:
+  python -m playwright install --with-deps chromium
+  python tools/test-browser.py
+
+Optional: PLAYWRIGHT_CHROMIUM_EXECUTABLE=/path/to/chromium
+Uses only bundled examples and browser-created synthetic backups.
+"""
+import copy
+import json
+import os
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+
+UI = Path(__file__).resolve().parents[1] / "adaptive-review" / "assets" / "ui"
+VIEWPORTS = {
+    "desktop": {"viewport": {"width": 1280, "height": 900}},
+    **{
+        f"mobile-{width}": {
+            "viewport": {"width": width, "height": height},
+            "is_mobile": True,
+            "has_touch": True,
+            "device_scale_factor": 2,
+        }
+        for width, height in [(320, 640), (390, 844), (430, 932)]
+    },
+}
+
+
+class BrowserTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.playwright = sync_playwright().start()
+        cls.addClassCleanup(cls.playwright.stop)
+        executable = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
+        cls.browser = cls.playwright.chromium.launch(
+            headless=True, **({"executable_path": executable} if executable else {})
+        )
+        cls.addClassCleanup(cls.browser.close)
+        print(f"Chromium {cls.browser.version}", flush=True)
+
+    @contextmanager
+    def demo(self, name, mode):
+        context = self.browser.new_context(
+            **VIEWPORTS[mode], locale="zh-CN", accept_downloads=True
+        )
+        errors, requests = [], []
+        page = context.new_page()
+        width = VIEWPORTS[mode]["viewport"]["width"]
+        page.on("pageerror", lambda error: errors.append(str(error)))
+
+        def reject_external(route):
+            requests.append(route.request.url)
+            route.abort()
+
+        context.route("http://**/*", reject_external)
+        context.route("https://**/*", reject_external)
+        try:
+            page.goto((UI / (name + ".html")).as_uri())
+            expect(page.locator("h1")).not_to_be_empty()
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),
+                                 width + 1, "Unexpected page overflow")
+            yield page
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"),
+                                 width + 1, "Unexpected page overflow after interaction")
+            self.assertEqual(errors, [], "Uncaught JavaScript errors")
+            self.assertEqual(requests, [], "Unexpected external network requests")
+        finally:
+            context.close()
+
+    def press(self, page, locator, mode):
+        if VIEWPORTS[mode].get("has_touch", False):
+            locator.tap()
+        else:
+            locator.click()
+
+    def button(self, page, name, mode):
+        self.press(page, page.get_by_role("button", name=name, exact=True), mode)
+
+    def choose(self, page, question, option, mode):
+        control = page.locator(f'input[name="{question}"][value="{option}"]')
+        self.press(page, control.locator(".."), mode)
+        expect(control).to_be_checked()
+
+    def backup(self, page, mode):
+        with page.expect_download() as event:
+            self.button(page, "下载完整备份", mode)
+        return json.loads(event.value.path().read_text(encoding="utf-8"))
+
+    def import_backup(self, page, data, *, accept=False):
+        if accept:
+            page.once("dialog", lambda dialog: dialog.accept())
+        page.locator("#file").set_input_files({
+            "name": "synthetic-backup.json",
+            "mimeType": "application/json",
+            "buffer": json.dumps(data, ensure_ascii=False).encode("utf-8"),
+        })
+
+    def test_quiz_formal_rounds_and_restore(self):
+        for mode in VIEWPORTS:
+            with self.subTest(viewport=mode), self.demo("quiz-group", mode) as page:
+                expect(page.locator("#info")).to_contain_text("0/8 已答")
+                self.choose(page, "q0", "A", mode)
+                self.choose(page, "q0", "B", mode)
+                expect(page.locator('input[name="q0"][value="A"]')).not_to_be_checked()
+                self.choose(page, "q1", "A", mode)
+                self.choose(page, "q1", "C", mode)
+                expect(page.locator("#info")).to_contain_text("2/8 已答")
+                expect(page.locator("#jump button").nth(0)).to_contain_text("✓")
+                expect(page.locator("#jump button").nth(1)).to_contain_text("✓")
+                expect(page.locator(".answer")).to_have_count(0)
+                expect(page.get_by_role("button", name="核对答案")).to_have_count(0)
+                draft = self.backup(page, mode)
+                self.assertEqual(draft["answers"], {"q0": ["B"], "q1": ["A", "C"]})
+                self.assertEqual(draft["state"], "draft")
+                self.assertIsNone(draft["receipt"])
+                self.assertEqual(draft["history"], [])
+                self.assertTrue(all(not ({"key", "why", "back"} & set(q))
+                                    for q in draft["data"]["items"]))
+
+                first = page.locator("main details").nth(0)
+                self.press(page, first.get_by_role("button", name="暂存并折叠"), mode)
+                expect(first).not_to_have_attribute("open", "")
+                self.press(page, page.locator("#jump button").nth(0), mode)
+                expect(page.locator('input[name="q0"][value="B"]')).to_be_checked()
+
+                # An invalid single-select backup must not replace the valid draft.
+                bad = copy.deepcopy(draft)
+                bad["answers"]["q0"] = ["A", "B"]
+                self.import_backup(page, bad)
+                expect(page.locator("#notice")).to_contain_text("文件不匹配")
+                expect(page.locator('input[name="q0"][value="B"]')).to_be_checked()
+                self.assertEqual(self.backup(page, mode)["answers"], draft["answers"])
+
+                # A valid restore must reconstruct the controls, not merely accept JSON.
+                self.choose(page, "q0", "C", mode)
+                page.reload()
+                expect(page.locator("#info")).to_contain_text("0/8 已答")
+                self.import_backup(page, draft, accept=True)
+                expect(page.locator("#notice")).to_contain_text("已恢复")
+                expect(page.locator('input[name="q0"][value="B"]')).to_be_checked()
+
+                page.once("dialog", lambda dialog: dialog.dismiss())
+                self.button(page, "确认交卷", mode)
+                expect(page.locator("#info")).to_contain_text("正式测评")
+                expect(page.locator('input[name="q0"][value="B"]')).to_be_enabled()
+
+                page.once("dialog", lambda dialog: dialog.accept())
+                self.button(page, "确认交卷", mode)
+                expect(page.locator("#info")).to_contain_text("已交待批")
+                expect(page.locator('input[name="q0"][value="B"]')).to_be_disabled()
+                expect(page.get_by_role("button", name="确认交卷", exact=True)).to_have_count(0)
+                expect(page.locator("main .answer")).to_contain_text("下载或复制答卷")
+                locked = self.backup(page, mode)
+                self.assertEqual(locked["state"], "pending")
+                self.assertEqual(locked["history"][0]["answers"], draft["answers"])
+                self.assertEqual(locked["receipt"], locked["history"][0]["receipt"])
+
+                self.button(page, "另开一轮", mode)
+                expect(page.locator("#info")).to_contain_text("第 2 轮")
+                self.choose(page, "q0", "A", mode)
+                second = self.backup(page, mode)
+                self.assertEqual(second["answers"], {"q0": ["A"]})
+                self.assertEqual(second["history"], locked["history"])
+                self.assertIsNone(second["receipt"])
+
+                # Restore a locked backup and verify UI and history together.
+                self.import_backup(page, locked, accept=True)
+                expect(page.locator("#notice")).to_contain_text("已恢复")
+                expect(page.locator('input[name="q0"][value="B"]')).to_be_disabled()
+                restored = self.backup(page, mode)
+                self.assertEqual(restored["answers"], locked["answers"])
+                self.assertEqual(restored["history"], locked["history"])
+
+    def test_flashcards(self):
+        for mode in VIEWPORTS:
+            with self.subTest(viewport=mode), self.demo("flashcards", mode) as page:
+                expect(page.locator("#info")).to_contain_text("已练 0/3")
+                expect(page.locator(".answer")).to_have_count(0)
+                self.button(page, "翻面", mode)
+                expect(page.locator(".answer")).to_have_text("1 kg = 1000 g。")
+                for label in ("忘记", "犹豫", "稳固"):
+                    expect(page.get_by_role("button", name=label, exact=True)).to_be_visible()
+                self.button(page, "稳固", mode)
+                expect(page.locator("#info")).to_contain_text("已练 1/3")
+                expect(page.locator("#info")).to_contain_text("自评不计成绩")
+                expect(page.locator("h2")).to_contain_text("250 mL")
+                expect(page.locator(".answer")).to_have_count(0)
+                self.button(page, "上一题", mode)
+                expect(page.locator("h2")).to_contain_text("1 kg")
+                backup = self.backup(page, mode)
+                self.assertEqual(len(backup["history"]), 1)
+                self.assertEqual(backup["history"][0]["self"], "稳固")
+                self.assertEqual(backup["history"][0]["id"], "m1")
+
+    def test_answer_sheet(self):
+        for mode in VIEWPORTS:
+            with self.subTest(viewport=mode), self.demo("answer-sheet", mode) as page:
+                response = "R = h²S\n0.30 × 12 kg = 3.6 kg"
+                answer = page.locator("main textarea").first
+                answer.fill(response)
+                expect(page.locator("#info")).to_contain_text("1/3 已答")
+                draft = self.backup(page, mode)
+                self.assertEqual(draft["answers"]["q0"], response)
+                self.assertEqual(draft["state"], "draft")
+                page.once("dialog", lambda dialog: dialog.accept())
+                self.button(page, "确认交卷", mode)
+                expect(page.locator("main textarea").first).to_have_attribute("readonly", "")
+                self.assertEqual(self.backup(page, mode)["history"][0]["answers"]["q0"], response)
+
+    def test_question_bank(self):
+        for mode in VIEWPORTS:
+            with self.subTest(viewport=mode), self.demo("question-bank", mode) as page:
+                expect(page.locator(".answer")).to_have_count(0)
+                self.choose(page, "q0", "A", mode)
+                self.button(page, "核对答案", mode)
+                expect(page.locator(".answer")).to_contain_text("再想一想")
+                expect(page.locator("#info")).to_contain_text("首次答对 0/1")
+                self.button(page, "下一题", mode)
+                self.button(page, "上一题", mode)
+                self.choose(page, "q0", "C", mode)
+                self.button(page, "核对答案", mode)
+                expect(page.locator(".answer")).to_contain_text("正确")
+                expect(page.locator("#info")).to_contain_text("重做答对 1/1")
+                backup = self.backup(page, mode)
+                self.assertEqual([h["ok"] for h in backup["history"]], [False, True])
+
+    def test_dashboard(self):
+        for mode in VIEWPORTS:
+            with self.subTest(viewport=mode), self.demo("dashboard", mode) as page:
+                expect(page.locator("h2")).to_have_text("查看本地学习记录")
+                page.locator("#file").set_input_files(
+                    UI.parent / "progress-template.json"
+                )
+                expect(page.locator("h2")).to_have_text("示例课程（请替换）")
+                expect(page.locator("main")).to_contain_text("目标 80%")
+                expect(page.locator("main")).to_contain_text("暂无证据")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
