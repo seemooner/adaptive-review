@@ -1,0 +1,752 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:adaptive-review:progress:1.2",
+  "title": "Adaptive Review Progress Backup Schema",
+  "description": "Adaptive Review 1.2 · also apply semantic validation.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "session_id",
+    "meta",
+    "topics",
+    "attempts",
+    "wrong_question_ids",
+    "unfinished_tasks",
+    "next_action",
+    "quiz_history",
+    "quiz",
+    "cursor_question_id"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.2"
+    },
+    "session_id": {
+      "type": "string",
+      "description": "Unique identifier for the study session or course track.",
+      "minLength": 1
+    },
+    "meta": {
+      "type": "object",
+      "required": [
+        "course",
+        "track",
+        "mode",
+        "strategy",
+        "interaction_mode",
+        "feedback_mode"
+      ],
+      "properties": {
+        "course": {
+          "type": "string",
+          "description": "Course or exam name.",
+          "minLength": 1
+        },
+        "track": {
+          "type": "string",
+          "enum": [
+            "course_learning",
+            "exam_review"
+          ],
+          "description": "Primary learning track."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "system_learning",
+            "chapter_review",
+            "past_paper_drill",
+            "calculation_drill",
+            "micro_quiz",
+            "mistake_remediation",
+            "pre_exam_sprint"
+          ],
+          "description": "Current active working mode."
+        },
+        "exam_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Exam date or ISO-8601 timestamp if applicable."
+        },
+        "target_score_rate": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Optional target score rate reference (0 to 1)."
+        },
+        "current_unit_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "completed_unit_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "updated_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ISO-8601 timestamp of last verified update.",
+          "format": "date-time"
+        },
+        "strategy": {
+          "enum": [
+            "sprint",
+            "long_term"
+          ]
+        },
+        "sprint_level": {
+          "enum": [
+            null,
+            "S1",
+            "S2",
+            "S3",
+            "S4"
+          ]
+        },
+        "interaction_mode": {
+          "enum": [
+            "dialogue",
+            "quiz_group",
+            "question_bank",
+            "recall"
+          ]
+        },
+        "feedback_mode": {
+          "enum": [
+            "none",
+            "instant",
+            "formal"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "topics": {
+      "type": "array",
+      "description": "Knowledge nodes and evidence-backed mastery status.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "exam_priority",
+          "mastery"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "unit_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "prerequisites": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exam_priority": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "mastery": {
+            "type": "string",
+            "enum": [
+              "untested",
+              "weak",
+              "developing",
+              "proficient",
+              "mastered"
+            ]
+          },
+          "evidence_attempt_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "self_assessment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "confident",
+              "hesitant",
+              "forgotten",
+              null
+            ],
+            "description": "Separate from verified test evidence."
+          },
+          "source_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "next_review_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "independent_success_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "delayed_success_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_independent_success_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_delayed_test_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "progression": {
+            "enum": [
+              null,
+              "ready",
+              "needs_support",
+              "deferred"
+            ]
+          },
+          "learning_goal": {
+            "enum": [
+              null,
+              "recall",
+              "explain",
+              "apply",
+              "transfer",
+              "integrate"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "quiz": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Active or paused quiz snapshot. Must omit reference answers for unsubmitted formal tests.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "feedback_mode": {
+          "type": "string",
+          "enum": [
+            "instant",
+            "formal",
+            "none"
+          ]
+        },
+        "question_order": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "type",
+              "prompt",
+              "points",
+              "topic_ids"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "single_choice",
+                  "multiple_choice",
+                  "true_false",
+                  "fill_blank",
+                  "short_answer",
+                  "essay",
+                  "calculation",
+                  "flashcard"
+                ]
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "options": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "text"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "option_order": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "points": {
+                "type": "number",
+                "minimum": 0
+              },
+              "topic_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              },
+              "source": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "past_paper",
+                      "adapted_past_paper",
+                      "ai_mock",
+                      "inferred_topic"
+                    ]
+                  },
+                  "year": {
+                    "type": [
+                      "integer",
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "reference": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "state": {
+          "enum": [
+            null,
+            "draft",
+            "paused",
+            "pending",
+            "graded",
+            "archived"
+          ]
+        },
+        "submission_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "current_round": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "target_points": {
+          "type": "number",
+          "minimum": 0
+        },
+        "public_rules": {
+          "type": "string"
+        },
+        "rubric_version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "revision",
+        "feedback_mode",
+        "question_order",
+        "questions"
+      ],
+      "additionalProperties": false
+    },
+    "attempts": {
+      "type": "array",
+      "description": "Append-only attempt history preserving original answers across rounds.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "question_id",
+          "round",
+          "status",
+          "original_answer",
+          "hint_level",
+          "answer_revealed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "question_id": {
+            "type": "string"
+          },
+          "round": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "submitted",
+              "retested",
+              "pending"
+            ]
+          },
+          "original_answer": {
+            "type": "string"
+          },
+          "hint_level": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "max_score": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "error_types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "concept_confusion",
+                "knowledge_gap",
+                "incomplete_recall",
+                "causal_logic_error",
+                "wrong_formula",
+                "condition_violation",
+                "arithmetic_or_substitution",
+                "unit_dimension_error",
+                "misreading_prompt",
+                "nonstandard_expression",
+                "hint_dependency",
+                "source_or_item_defect"
+              ]
+            }
+          },
+          "grading_basis": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "official_rubric",
+              "simulated_rubric",
+              null
+            ]
+          },
+          "feedback": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "answer_revealed": {
+            "type": "boolean"
+          },
+          "invalidated": {
+            "type": "boolean"
+          },
+          "delayed_variant": {
+            "type": "boolean"
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "draft"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "score": {
+                  "type": "null"
+                },
+                "max_score": {
+                  "type": "null"
+                },
+                "grading_basis": {
+                  "type": "null"
+                },
+                "submitted_at": {
+                  "type": "null",
+                  "format": "date-time"
+                },
+                "feedback": {
+                  "type": "null"
+                },
+                "error_types": {
+                  "maxItems": 0
+                },
+                "delayed_variant": {
+                  "const": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "submitted",
+                    "retested",
+                    "pending"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "submitted_at"
+              ],
+              "properties": {
+                "submitted_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "submitted",
+                    "retested"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "score",
+                "max_score",
+                "grading_basis"
+              ],
+              "properties": {
+                "score": {
+                  "type": "number"
+                },
+                "max_score": {
+                  "type": "number"
+                },
+                "grading_basis": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "enum": [
+                    "pending"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "score": {
+                  "type": "null"
+                },
+                "max_score": {
+                  "type": "null"
+                },
+                "grading_basis": {
+                  "type": "null"
+                },
+                "feedback": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        ],
+        "additionalProperties": false
+      }
+    },
+    "wrong_question_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "unfinished_tasks": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "quick_notes": {
+      "type": "array",
+      "description": "Optional pre-exam high-yield quick notes and personal pitfall reminders.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "next_action": {
+      "enum": [
+        "resume",
+        "review",
+        "learn",
+        "summary",
+        "pause"
+      ]
+    },
+    "quiz_history": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {
+            "$ref": "#/properties/quiz"
+          },
+          {
+            "type": "object"
+          }
+        ]
+      }
+    },
+    "cursor_question_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "corrections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "attempt_id",
+          "reason",
+          "impact",
+          "at"
+        ],
+        "properties": {
+          "attempt_id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          },
+          "impact": {
+            "type": "string",
+            "minLength": 1
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "legacy_notes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "additionalProperties": false
+}

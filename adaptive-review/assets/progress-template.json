@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.2",
+  "session_id": "course-session-01",
+  "meta": {
+    "course": "示例课程（请替换）",
+    "track": "exam_review",
+    "mode": "chapter_review",
+    "exam_at": null,
+    "target_score_rate": 0.8,
+    "current_unit_id": "unit-01",
+    "completed_unit_ids": [],
+    "updated_at": null,
+    "strategy": "sprint",
+    "sprint_level": null,
+    "interaction_mode": "quiz_group",
+    "feedback_mode": "formal"
+  },
+  "topics": [
+    {
+      "id": "topic-01-01",
+      "unit_id": "unit-01",
+      "name": "示例知识节点（请替换为实际考点）",
+      "prerequisites": [],
+      "exam_priority": "high",
+      "mastery": "untested",
+      "evidence_attempt_ids": [],
+      "self_assessment": null,
+      "source_ref": null,
+      "next_review_at": null,
+      "progression": null,
+      "learning_goal": null
+    }
+  ],
+  "quiz": null,
+  "attempts": [],
+  "wrong_question_ids": [],
+  "unfinished_tasks": [],
+  "quick_notes": [],
+  "next_action": "learn",
+  "cursor_question_id": null,
+  "quiz_history": [],
+  "corrections": []
+}
