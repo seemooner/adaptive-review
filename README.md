@@ -65,7 +65,17 @@ python scripts/validate_progress.py assets/progress-template.json
 
 ## 验证与限制
 
-从仓库根目录运行 `python tools/build.py --check` 和 `node tools/test-ui.cjs` 检查生成文件与答卷恢复。测试状态见页首 CI。
+从仓库根目录运行 `python tools/build.py --check` 和 `node tools/test-ui.cjs` 检查生成文件与答卷恢复。CI 还在真实 Chromium 中执行离线页面的交互回归；发布前须通过两类检查。
+
+如需本地重跑浏览器测试（仅开发/验收需要，与 Skill 使用依赖分开）：
+
+```bash
+python -m pip install -r tools/requirements-browser.txt
+python -m playwright install chromium
+python tools/test-browser.py
+```
+
+桌面和手机视口测试不等于真实 App 验收。ChatGPT Android、Gemini Android 与 NotebookLM 的可复跑合成用例见[移动端验收说明](docs/mobile-acceptance.md)。测试状态见页首 CI。
 
 ### 维护与发布
 
