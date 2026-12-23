@@ -26,6 +26,48 @@ $('title').textContent=DATA.title;
 const filled=v=>Array.isArray(v)?v.length>0:!!v?.trim(), key=i=>'q'+i, ans=i=>s.answers[key(i)],done=i=>filled(ans(i));
 function has(o,k){return Object.prototype.hasOwnProperty.call(o,k)}
 function same(a,b){if(a===b)return true;if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;if(Array.isArray(a))return a.length===b.length&&a.every((v,i)=>same(v,b[i]));const ka=Object.keys(a),kb=Object.keys(b);return ka.length===kb.length&&ka.every(k=>has(b,k)&&same(a[k],b[k]))}
+function isCorrect(answer,key){
+ return answer.length===key.length&&answer.every(x=>key.includes(x));
+}
+function validateBank(d,questions){
+ const plain=x=>x&&typeof x==='object'&&!Array.isArray(x);
+ if(!Array.isArray(questions)||!questions.length||!Array.isArray(d.history))throw Error();
+ for(const q of questions){
+   if(!plain(q)||typeof q.id!=='string'||!plain(q.options)||typeof q.multi!=='boolean'||
+      !Array.isArray(q.key)||!q.key.length||(!q.multi&&q.key.length!==1)||
+      new Set(q.key).size!==q.key.length||!q.key.every(x=>typeof x==='string'&&has(q.options,x)))throw Error();
+ }
+ for(const h of d.history){
+   if(!plain(h)||!Number.isInteger(h.i)||h.i<0||h.i>=questions.length)throw Error();
+   const q=questions[h.i];
+   if(h.id!==q.id||!Array.isArray(h.answer)||!h.answer.length||(!q.multi&&h.answer.length>1)||
+      new Set(h.answer).size!==h.answer.length||!h.answer.every(x=>typeof x==='string'&&has(q.options,x))||
+      h.ok!==isCorrect(h.answer,q.key)||typeof h.at!=='string'||!Number.isFinite(Date.parse(h.at)))throw Error();
+ }
+}
+function validateProgress(d){
+ const rate=d.meta.target_score_rate,units=d.meta.completed_unit_ids;
+ if(rate!=null&&(!Number.isFinite(rate)||rate<0||rate>1))throw Error();
+ if(units!=null&&(!Array.isArray(units)||!units.every(x=>typeof x==='string')))throw Error();
+ const points=new Map(),seen=new Set();
+ for(const quiz of [...d.quiz_history,...(d.quiz?[d.quiz]:[])]){
+   for(const q of quiz.questions){
+     if(typeof q.id!=='string'||points.has(q.id)||!Number.isFinite(q.points)||q.points<0)throw Error();
+     points.set(q.id,q.points);
+   }
+ }
+ let total=0;
+ for(const a of d.attempts){
+   const id=JSON.stringify([a.question_id,a.round]);
+   if(!points.has(a.question_id)||!Number.isSafeInteger(a.round)||a.round<1||seen.has(id))throw Error();
+   seen.add(id);
+   if(a.max_score!=null&&a.max_score!==points.get(a.question_id))throw Error();
+   if(a.score==null)continue;
+   if(!Number.isFinite(a.score)||a.score<0||a.max_score==null||a.score>a.max_score)throw Error();
+   total+=a.max_score;
+   if(!Number.isFinite(total))throw Error();
+ }
+}
 function validateSheet(d){
  const plain=x=>x&&typeof x==='object'&&!Array.isArray(x);
  const idxList=a=>{if(!Array.isArray(a)||new Set(a).size!==a.length||!a.every(i=>Number.isInteger(i)&&i>=0&&i<items.length))throw Error()};
@@ -58,14 +100,11 @@ function validateSheet(d){
    return;
  }
  if(DATA.kind==='question-bank'){
-   for(const h of d.history){
-     if(!plain(h)||!Number.isInteger(h.i)||h.i<0||h.i>=items.length)throw Error();
-     const q=items[h.i];
-     if(h.id!==q.id||!Array.isArray(h.answer)||!h.answer.length||(!q.multi&&h.answer.length>1)||new Set(h.answer).size!==h.answer.length||!h.answer.every(x=>typeof x==='string'&&has(q.options,x))||typeof h.ok!=='boolean'||typeof h.at!=='string'||!Number.isFinite(Date.parse(h.at)))throw Error();
-   }
+   validateBank(d,items);
    return;
  }
  if(!formal)return;
+ if(!Array.isArray(d.order)||d.order.length!==items.length||!d.order.every((v,i)=>v===i))throw Error();
  const locked=d.receipt!==null,ids=new Set();
  if(d.state!==(locked?'pending':'draft')||d.history.length!==d.round-(locked?0:1))throw Error();
  d.history.forEach((h,i)=>{
@@ -134,7 +173,7 @@ function practice(){
  let checked=false,group=el('div','',h);answers(q,i,group,false);
  let b=btn(h,'核对答案',()=>{if(!done(i))return show('请先选择。');
  checked=true;
- let ok=[...ans(i)].sort().join(',')===[...q.key].sort().join(',');
+ let ok=isCorrect(ans(i),q.key);
  s.history.push({i,id:q.id,answer:[...ans(i)],ok,at:now()});b.disabled=true;group.querySelectorAll('input').forEach(x=>x.disabled=true);
  el('p',(ok?'正确':'再想一想')+' · '+q.key.join('、')+'\n'+q.why,h,'answer');delete s.answers[key(i)];head('已练 '+seen().size+'/'+items.length+' · '+stats(s.history),seen().size,items.length);
  },'primary');
@@ -156,7 +195,7 @@ function dashboard(){
  let names={untested:'未测',weak:'薄弱',developing:'巩固中',proficient:'基本掌握',mastered:'长期掌握'};
  for(let [k,n] of Object.entries(names))el('div',n+'　'+feed.topics.filter(t=>t.mastery===k).length,h);
  el('p','到期复习：'+(feed.topics.filter(t=>Date.parse(t.next_review_at)<=Date.now()).map(t=>t.name).join('、')||'暂无'),h);
- el('p','待办：'+(feed.unfinished_tasks.join('、')||'暂无'),h);el('small','仅汇总已核验文件。复测与其他项有交叉。',h)}
+ el('p','待办：'+(feed.unfinished_tasks.join('、')||'暂无'),h);el('small','仅汇总本地记录，不验证来源。复测与其他项有交叉。',h)}
 function render(){for(let id of ['main','filters','jump','actions','notice'])$(id).replaceChildren();$('copy').hidden=true;if(formal)paper();else if(dash)dashboard();else practice()}
 function snapshot(){if(formal)s.fold=Array.from(document.querySelectorAll('main details'),(d,i)=>d.open?-1:i).filter(i=>i>=0);return JSON.stringify(s)}
 if(!dash){
@@ -166,7 +205,19 @@ btn($('files'),dash?'读取记录':'恢复备份',()=>$('file').click());
 $('file').onchange=async e=>{let file=e.target.files[0];e.target.value='';if(!file)return;
  try{if(file.size>16777216)throw Error();
  let d=JSON.parse(await file.text());
- if(dash){const obj=x=>x&&typeof x==='object'&&!Array.isArray(x);const isProgress=d.schema_version==='1.2'&&obj(d.meta)&&typeof d.meta.course==='string'&&Array.isArray(d.attempts)&&d.attempts.every(obj)&&Array.isArray(d.topics)&&d.topics.every(obj)&&Array.isArray(d.unfinished_tasks)&&d.unfinished_tasks.every(x=>typeof x==='string');const isBank=d.format==='adaptive-ui-1.2'&&d.data?.kind==='question-bank'&&typeof d.data.title==='string'&&Array.isArray(d.history)&&d.history.every(x=>obj(x)&&Number.isInteger(x.i)&&typeof x.ok==='boolean');if(!isProgress&&!isBank)throw Error();feed=d;render();return}
+ if(dash){
+   const obj=x=>x&&typeof x==='object'&&!Array.isArray(x);
+   if(d.format==='adaptive-ui-1.2'&&d.data?.kind==='question-bank'&&typeof d.data.title==='string'){
+     validateBank(d,d.data.items);
+   }else{
+     if(has(d,'format')||d.schema_version!=='1.2'||!obj(d.meta)||typeof d.meta.course!=='string'||
+        !Array.isArray(d.quiz_history)||!Array.isArray(d.attempts)||!d.attempts.every(obj)||
+        !Array.isArray(d.topics)||!d.topics.every(obj)||!Array.isArray(d.unfinished_tasks)||
+        !d.unfinished_tasks.every(x=>typeof x==='string'))throw Error();
+     validateProgress(d);
+   }
+   feed=d;render();show('已读取记录。');return
+ }
  if(d.format!==s.format||!same(d.data,DATA)||!Array.isArray(d.order)||d.order.length!==items.length||new Set(d.order).size!==d.order.length||!d.order.every(i=>Number.isInteger(i)&&i>=0&&i<items.length)||!d.order.includes(d.current)||!Number.isInteger(d.round)||d.round<1||!Array.isArray(d.history)||!Array.isArray(d.fold)||!Array.isArray(d.star)||!Array.isArray(d.filters)||!d.answers||typeof d.answers!=='object')throw Error();
  validateSheet(d);
 
