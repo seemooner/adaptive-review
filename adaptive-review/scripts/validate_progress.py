@@ -77,18 +77,21 @@ def validate(d):
     for quiz in quizzes:
         state=quiz.get('state')
         check(quiz.get('target_points',0)<=sum(q['points'] for q in quiz['questions']),'目标分超出总分')
-        if not state: continue
+        rounds=[a['round'] for a in attempts.values() if a['question_id'] in quiz['question_order']]
+        current=quiz.get('current_round',max(rounds,default=1))
+        if state:
+            check('current_round' in quiz,'缺少题组轮次')
         check(not any(a['question_id'] in quiz['question_order'] and
-                      (a['round']>quiz.get('current_round',0) or
-                       (a['status']=='draft' and a['round']!=quiz.get('current_round')))
+                      (a['round']>current or
+                       (a['status']=='draft' and a['round']!=current))
                       for a in attempts.values()),'题组包含未来轮次或旧草稿')
-        check('current_round' in quiz,'缺少题组轮次')
-        for r in range(1, quiz['current_round']):
+        for r in range(1, current):
             prev=[a for a in attempts.values() if a['question_id'] in quiz['question_order'] and a['round']==r]
             check(prev,'历史轮次缺失')
             check(all(a['status'] in ('pending','submitted','retested') and a.get('submitted_at') for a in prev),'历史轮次状态无效')
             if quiz['feedback_mode']=='formal':
                 check(len(prev)==len(quiz['questions']),'历史正式轮次不完整')
+        if not state: continue
         records=[a for a in attempts.values() if a['question_id'] in quiz['question_order'] and a['round']==quiz['current_round']]
         if state in ('graded','pending','archived'):
             sid=quiz.get('submission_id')

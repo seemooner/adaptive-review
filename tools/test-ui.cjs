@@ -19,10 +19,11 @@ const receipt={id:'a',at};
 
 // 1. quiz-group
 {
-  const {check}=loadPage('quiz-group');
+  const {data,check}=loadPage('quiz-group');
   const answers={q0:['A'],q1:['A','C']};
-  const draft={round:1,answers,state:'draft',receipt:null,history:[]};
+  const draft={order:data.items.map((_,i)=>i),round:1,answers,state:'draft',receipt:null,history:[]};
   check(draft);
+  assert.throws(()=>check({...draft,order:[...draft.order].reverse()}));
   const submitted={...draft,state:'pending',receipt,history:[{round:1,receipt,answers:{q1:['A','C'],q0:['A']}}]};
   check(submitted);
   check({...draft,round:2,history:submitted.history});
@@ -41,9 +42,9 @@ const receipt={id:'a',at};
 
 // 2. answer-sheet
 {
-  const {check}=loadPage('answer-sheet');
+  const {data,check}=loadPage('answer-sheet');
   const answers={q0:'R = h²S\n0.30 × 12 = 3.6 kg'};
-  const draft={round:1,answers,state:'draft',receipt:null,history:[]};
+  const draft={order:data.items.map((_,i)=>i),round:1,answers,state:'draft',receipt:null,history:[]};
   check(draft);
   check({...draft,state:'pending',receipt,history:[{round:1,receipt,answers}]});
   assert.throws(()=>check({...draft,answers:{q0:['A']}}));
@@ -58,6 +59,7 @@ const receipt={id:'a',at};
   check(base);
   for(const bad of [
     [null],
+    [{...okHist[0],answer:['A']}],
     [{i:99,id:'x',answer:['A'],ok:true,at}],
     [{i:0,id:'wrong',answer:['C'],ok:true,at}],
     [{i:0,id:data.items[0].id,answer:['Z'],ok:true,at}],

@@ -169,6 +169,13 @@ class BrowserTests(unittest.TestCase):
                 self.assertEqual(second["history"], locked["history"])
                 self.assertIsNone(second["receipt"])
 
+            # A second context cannot rely on draft state from the original tab.
+            with self.subTest(viewport=mode), self.demo("quiz-group", mode) as page:
+                self.import_backup(page, second, accept=True)
+                expect(page.locator("#notice")).to_contain_text("已恢复")
+                recovered = self.backup(page, mode)
+                for field in ("answers", "history", "round", "order", "state", "data", "receipt"):
+                    self.assertEqual(recovered[field], second[field])
                 # Restore a locked backup and verify UI and history together.
                 self.import_backup(page, locked, accept=True)
                 expect(page.locator("#notice")).to_contain_text("已恢复")
@@ -197,6 +204,39 @@ class BrowserTests(unittest.TestCase):
                 self.assertEqual(len(backup["history"]), 1)
                 self.assertEqual(backup["history"][0]["self"], "稳固")
                 self.assertEqual(backup["history"][0]["id"], "m1")
+
+    def test_mobile_offline_recovery(self):
+        response = "总价 = 单价 × 数量\n100 × 4 = 400 元"
+        for mode, options in VIEWPORTS.items():
+            if not options.get("has_touch"):
+                continue
+            size = options["viewport"]
+            with self.subTest(viewport=mode), self.demo("answer-sheet", mode) as page:
+                page.context.set_offline(True)
+                page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: undefined})")
+                first = page.locator("main details").first
+                first.locator("textarea").fill(response)
+                page.set_viewport_size({"width": size["height"], "height": size["width"]})
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), size["height"] + 1)
+                expect(first.locator("textarea")).to_have_value(response)
+                first.get_by_text("暂存并折叠", exact=True).tap()
+                page.locator("#jump button").nth(1).tap()
+                page.locator("main textarea").nth(1).fill("待验算")
+                page.set_viewport_size(size)
+                self.button(page, "复制备份", mode)
+                expect(page.locator("#copy")).to_be_visible()
+                saved = json.loads(page.locator("#copy").input_value())
+                self.assertEqual(saved["answers"], {"q0": response, "q1": "待验算"})
+                self.assertEqual(saved["current"], 1)
+                self.assertIn(0, saved["fold"])
+                self.assertEqual(saved, self.backup(page, mode))
+            with self.subTest(restore=mode), self.demo("answer-sheet", mode) as page:
+                page.context.set_offline(True)
+                self.import_backup(page, saved, accept=True)
+                expect(page.locator("#notice")).to_contain_text("已恢复")
+                self.assertEqual(self.backup(page, mode), saved)
+                page.locator("#jump button").first.tap()
+                expect(page.locator("main textarea").first).to_have_value(response)
 
     def test_answer_sheet(self):
         for mode in VIEWPORTS:
@@ -229,6 +269,45 @@ class BrowserTests(unittest.TestCase):
                 expect(page.locator("#info")).to_contain_text("重做答对 1/1")
                 backup = self.backup(page, mode)
                 self.assertEqual([h["ok"] for h in backup["history"]], [False, True])
+
+    def test_integrity(self):
+        for mode in VIEWPORTS:
+            with self.subTest(viewport=mode), self.demo("quiz-group", mode) as page:
+                draft = self.backup(page, mode)
+                draft["order"].reverse()
+                self.import_backup(page, draft)
+                expect(page.locator("#notice")).to_contain_text("文件不匹配")
+            with self.subTest(viewport=mode), self.demo("question-bank", mode) as page:
+                self.choose(page, "q0", "A", mode)
+                self.button(page, "核对答案", mode)
+                bank = self.backup(page, mode)
+                self.assertFalse(bank["history"][0]["ok"])
+                forged = copy.deepcopy(bank)
+                forged["history"][0]["ok"] = True
+                self.import_backup(page, forged)
+                expect(page.locator("#notice")).to_contain_text("文件不匹配")
+                self.assertEqual(self.backup(page, mode)["history"], bank["history"])
+            with self.subTest(viewport=mode), self.demo("dashboard", mode) as page:
+                self.import_backup(page, bank)
+                expect(page.locator("main")).to_contain_text("首次答对 0/1")
+                self.import_backup(page, forged)
+                expect(page.locator("#notice")).to_contain_text("文件不匹配")
+                expect(page.locator("main")).to_contain_text("首次答对 0/1")
+                progress = json.loads((UI.parent / "progress-template.json").read_text(encoding="utf8"))
+                progress["quiz"] = {"questions": [{"id": "q", "points": 2}]}
+                progress["attempts"] = [dict(question_id="q", round=1, status="submitted",
+                                             score=1, max_score=2, hint_level=0, answer_revealed=False)]
+                for score, rate in [(99, .8), (-1, .8), (1, "bad"), (1, 1.1)]:
+                    self.import_backup(page, progress)
+                    expect(page.locator("main")).to_contain_text("1 / 2 分")
+                    expect(page.locator("#notice")).to_contain_text("已读取")
+                    bad = copy.deepcopy(progress)
+                    bad["attempts"][0]["score"] = score
+                    bad["meta"]["target_score_rate"] = rate
+                    self.import_backup(page, bad)
+                    expect(page.locator("#notice")).to_contain_text("文件不匹配")
+                    expect(page.locator("main")).to_contain_text("1 / 2 分")
+                    expect(page.locator("main")).to_contain_text("目标 80%")
 
     def test_dashboard(self):
         for mode in VIEWPORTS:

@@ -75,6 +75,31 @@ class Regression(unittest.TestCase):
         self.t.update(mastery='proficient',evidence_attempt_ids=['a'])
         self.bad()
 
+    def test_legacy_history_without_state(self):
+        validate(self.d)
+        self.a['round']=2
+        self.bad()
+        self.q['current_round']=2
+        self.bad()
+        self.d['attempts'].append(dict(self.a,id='first',round=1))
+        self.bad()
+        self.d['attempts'][1].update(status='pending',submitted_at=self.now)
+        validate(self.d)
+        self.q['questions'].append(dict(self.q['questions'][0],id='q2'))
+        self.q['question_order'].append('q2')
+        self.bad()
+
+    def test_formal_order(self):
+        from convert_sheet import convert
+        from test_progress import root,json
+        data=json.loads((root.parent/'tools/examples.json').read_text('utf8'))['quiz-group']
+        s=dict(format='adaptive-ui-1.2',data=data,state='draft',current=0,
+               order=list(range(len(data['items']))),history=[],receipt=None,round=1,answers={})
+        self.assertEqual(convert(s,'course','s1')['quiz']['question_order'][0],data['items'][0]['id'])
+        s['order'].reverse()
+        with self.assertRaisesRegex(ValueError,'题序'):
+            convert(s,'course','s1')
+
     def test_prior_round_completeness(self):
         self.q['questions'].append(dict(self.q['questions'][0],id='q2',prompt='变式'))
         self.q['question_order'].append('q2')

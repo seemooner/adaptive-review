@@ -8,7 +8,8 @@ def convert(s,course,session):
     check(s['format']=='adaptive-ui-1.2' and data['kind'] in ['quiz-group','answer-sheet'],'只接受正式卷')
     d=load(Path(__file__).resolve().parents[1]/'assets/progress-template.json')
     m=d['meta'];items=data['items']
-    check(items and sorted(s['order'])==list(range(len(items))) and s['current'] in s['order'],'题序无效')
+    check(items and s['order']==list(range(len(items))) and all(type(i) is int for i in s['order'])
+          and type(s['current']) is int and s['current'] in s['order'],'题序无效')
     check(all(set(q)<=set('id text chapter points options multi'.split()) for q in items),'正式卷字段不符，检查答案键')
     m.update(course=course,mode='calculation_drill' if data['kind']=='answer-sheet' else 'chapter_review',current_unit_id=data['id'])
     total=sum(q['points'] for q in items)
