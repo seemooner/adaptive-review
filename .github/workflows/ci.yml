@@ -33,12 +33,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          old=b85a5717a3ba630c31cbf2a0ea287d1f7dee4d68
-          if ! gh release view v1.2.1 >/dev/null 2>&1; then
-            git archive "$old" downloads | tar -x
-            (cd downloads && sha256sum -c SHA256SUMS.txt)
-            gh release create v1.2.1 downloads/* --target "$old" --title 'Adaptive Review v1.2.1' --notes '智能资料管理与 Gemini 移动版' --latest=false
-          fi
           tag="v$(cat VERSION)"
           if ! gh release view "$tag" >/dev/null 2>&1; then
             mkdir dist
