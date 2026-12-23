@@ -205,6 +205,39 @@ class BrowserTests(unittest.TestCase):
                 self.assertEqual(backup["history"][0]["self"], "稳固")
                 self.assertEqual(backup["history"][0]["id"], "m1")
 
+    def test_mobile_offline_recovery(self):
+        response = "总价 = 单价 × 数量\n100 × 4 = 400 元"
+        for mode, options in VIEWPORTS.items():
+            if not options.get("has_touch"):
+                continue
+            size = options["viewport"]
+            with self.subTest(viewport=mode), self.demo("answer-sheet", mode) as page:
+                page.context.set_offline(True)
+                page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: undefined})")
+                first = page.locator("main details").first
+                first.locator("textarea").fill(response)
+                page.set_viewport_size({"width": size["height"], "height": size["width"]})
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), size["height"] + 1)
+                expect(first.locator("textarea")).to_have_value(response)
+                first.get_by_text("暂存并折叠", exact=True).tap()
+                page.locator("#jump button").nth(1).tap()
+                page.locator("main textarea").nth(1).fill("待验算")
+                page.set_viewport_size(size)
+                self.button(page, "复制备份", mode)
+                expect(page.locator("#copy")).to_be_visible()
+                saved = json.loads(page.locator("#copy").input_value())
+                self.assertEqual(saved["answers"], {"q0": response, "q1": "待验算"})
+                self.assertEqual(saved["current"], 1)
+                self.assertIn(0, saved["fold"])
+                self.assertEqual(saved, self.backup(page, mode))
+            with self.subTest(restore=mode), self.demo("answer-sheet", mode) as page:
+                page.context.set_offline(True)
+                self.import_backup(page, saved, accept=True)
+                expect(page.locator("#notice")).to_contain_text("已恢复")
+                self.assertEqual(self.backup(page, mode), saved)
+                page.locator("#jump button").first.tap()
+                expect(page.locator("main textarea").first).to_have_value(response)
+
     def test_answer_sheet(self):
         for mode in VIEWPORTS:
             with self.subTest(viewport=mode), self.demo("answer-sheet", mode) as page:
