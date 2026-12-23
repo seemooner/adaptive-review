@@ -81,7 +81,7 @@ python tools/test-browser.py
 
 1. 编辑 tools/ui.html.in 或 tools/examples.json 后运行 `python tools/build.py`，提交五份生成页面。
 2. 修改教学规则后逐条对照 Gemini 单文件，保留无代码限制，核对资料增量、原答锁定和复测。同步 VERSION、两版标题、描述、README 与更新记录后运行 `python tools/build.py --reviewed`。摘要检查只能提示有变更，语义仍需人工复核。
-3. 主分支测试通过后，工作流为尚未发布的版本生成两个 ZIP 和 SHA256SUMS.txt。下载三份附件后执行 `sha256sum -c SHA256SUMS.txt`。发布进行中可从 Code → Download ZIP 获取源码。
+3. 普通推送与 PR 合并到主分支仅运行 `ci.yml` 检查，不会自动发布。发布须显式触发 `release.yml`（手动 `workflow_dispatch` 指定 `tag`、`target_commit` 与默认开启的 `dry_run`，或显式推送 `vX.Y.Z` 标签）；工作流会核对 `VERSION`、标签、变更日志、目标提交（须位于 `main`）及远端是否已存在同名发布，通过并发控制串行生成两个独立 ZIP 与 `SHA256SUMS.txt` 且不静默覆盖。下载三份附件后执行 `sha256sum -c SHA256SUMS.txt`。发布进行中可从 Code → Download ZIP 获取源码。
 
 ### 使用边界
 
