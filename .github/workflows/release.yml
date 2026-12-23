@@ -1,0 +1,191 @@
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag matching VERSION (e.g. v1.2.3)
+        required: true
+        type: string
+      target_commit:
+        description: Full 40-char commit SHA on main to release
+        required: true
+        type: string
+      dry_run:
+        description: Validate and build artifacts without creating a GitHub Release
+        required: false
+        default: true
+        type: boolean
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.repository == 'seemooner/adaptive-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      target_commit: ${{ steps.meta.outputs.target_commit }}
+      dry_run: ${{ steps.meta.outputs.dry_run }}
+      tag_exists: ${{ steps.meta.outputs.tag_exists }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Resolve and verify release target
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TARGET: ${{ inputs.target_commit }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          REPO_SLUG: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$INPUT_TAG"
+            TARGET_COMMIT="$INPUT_TARGET"
+            DRY_RUN="$INPUT_DRY_RUN"
+          else
+            TAG="$REF_NAME"
+            TARGET_COMMIT="$EVENT_SHA"
+            DRY_RUN="false"
+          fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "ERROR: invalid tag '$TAG'" >&2
+            exit 1
+          fi
+          if [[ ! "$TARGET_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "ERROR: target_commit must be a 40-char lowercase hex SHA" >&2
+            exit 1
+          fi
+          git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
+          git fetch --tags origin
+          git checkout --detach "$TARGET_COMMIT"
+          if [ ! -f tools/release.py ]; then
+            echo "ERROR: target commit $TARGET_COMMIT does not include tools/release.py" >&2
+            exit 1
+          fi
+          python tools/release.py verify --tag "$TAG" --target "$TARGET_COMMIT" --main-ref origin/main
+          python tools/release.py check-remote --repo "$REPO_SLUG" --tag "$TAG"
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            TAG_EXISTS="true"
+          else
+            TAG_EXISTS="false"
+          fi
+          {
+            echo "tag=$TAG"
+            echo "target_commit=$TARGET_COMMIT"
+            echo "dry_run=$DRY_RUN"
+            echo "tag_exists=$TAG_EXISTS"
+          } >> "$GITHUB_OUTPUT"
+  test:
+    needs: verify
+    if: github.repository == 'seemooner/adaptive-review'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.10'
+          - os: ubuntu-latest
+            python: '3.12'
+          - os: windows-latest
+            python: '3.12'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.target_commit }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r adaptive-review/requirements.txt
+      - run: python -m unittest discover -s tests -v
+        working-directory: adaptive-review
+      - run: python -m unittest discover -s tools -p "test_*.py" -v
+      - run: python adaptive-review/scripts/validate_progress.py adaptive-review/assets/progress-template.json
+      - run: python tools/build.py --check
+      - run: node tools/test-ui.cjs
+  browser:
+    needs: verify
+    if: github.repository == 'seemooner/adaptive-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.target_commit }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r tools/requirements-browser.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: python tools/test-browser.py
+  publish:
+    needs: [verify, test, browser]
+    if: github.repository == 'seemooner/adaptive-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.target_commit }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Package and publish release
+        env:
+          TAG: ${{ needs.verify.outputs.tag }}
+          TARGET_COMMIT: ${{ needs.verify.outputs.target_commit }}
+          DRY_RUN: ${{ needs.verify.outputs.dry_run }}
+          TAG_EXISTS: ${{ needs.verify.outputs.tag_exists }}
+          GH_TOKEN: ${{ github.token }}
+          REPO_SLUG: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git fetch --tags origin
+          python tools/release.py package --tag "$TAG" --target "$TARGET_COMMIT" --out dist
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          python tools/release.py notes --tag "$TAG" --out release-notes.md
+          python tools/release.py check-remote --repo "$REPO_SLUG" --tag "$TAG"
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry run succeeded for $TAG at $TARGET_COMMIT; no GitHub Release created."
+            exit 0
+          fi
+          if [ "$TAG_EXISTS" = "true" ]; then
+            TAG_COMMIT="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
+            if [ "$TAG_COMMIT" != "$TARGET_COMMIT" ]; then
+              echo "ERROR: tag $TAG moved to $TAG_COMMIT, expected $TARGET_COMMIT" >&2
+              exit 1
+            fi
+            gh release create "$TAG" \
+              "dist/adaptive-review-$TAG.zip" \
+              "dist/adaptive-review-gemini-mobile-$TAG.zip" \
+              "dist/SHA256SUMS.txt" \
+              --verify-tag \
+              --title "Adaptive Review $TAG" \
+              --notes-file release-notes.md
+          else
+            gh release create "$TAG" \
+              "dist/adaptive-review-$TAG.zip" \
+              "dist/adaptive-review-gemini-mobile-$TAG.zip" \
+              "dist/SHA256SUMS.txt" \
+              --target "$TARGET_COMMIT" \
+              --title "Adaptive Review $TAG" \
+              --notes-file release-notes.md
+          fi
+          gh release view "$TAG" --json tagName,assets
