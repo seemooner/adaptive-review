@@ -4,7 +4,7 @@ import json
 import sys
 from copy import deepcopy
 from datetime import timedelta
-from validate_progress import check, date, load, run, save, validate
+from validate_progress import check, date, ensure_utf8_stdio, load, run, save, validate
 
 STATE_RANK = {None: 0, "draft": 1, "paused": 1, "pending": 2, "graded": 3, "archived": 4}
 MASTERY_RANK = {"untested": 0, "weak": 1, "developing": 2, "proficient": 3, "mastered": 4}
@@ -295,6 +295,7 @@ def merge(left, right):
 
 
 def main():
+    ensure_utf8_stdio()
     if "--preview" in sys.argv:
         parser = argparse.ArgumentParser(description="Preview conflict-aware progress merge")
         parser.add_argument("left")

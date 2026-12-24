@@ -2,7 +2,7 @@
 import argparse
 import re
 import sys
-from validate_progress import check, load, run, save
+from validate_progress import check, ensure_utf8_stdio, load, run, save
 
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 PHONE_RE = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
@@ -64,6 +64,7 @@ def _format_findings(findings):
 
 
 def main():
+    ensure_utf8_stdio()
     p = argparse.ArgumentParser()
     p.add_argument("source")
     p.add_argument("output", nargs="?")

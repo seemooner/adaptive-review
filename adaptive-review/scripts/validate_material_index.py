@@ -81,6 +81,9 @@ def validate(d):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     if len(sys.argv) != 2:
         sys.exit("validate_material_index.py FILE")
     try:

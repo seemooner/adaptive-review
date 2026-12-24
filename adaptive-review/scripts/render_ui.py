@@ -91,6 +91,9 @@ def render_file(input_path, output_path):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Generate standalone offline HTML from validated JSON")
     parser.add_argument("input")
     parser.add_argument("output")

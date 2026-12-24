@@ -74,6 +74,9 @@ def validate_evals(evals_path: Path, matrix_path: Path) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Validate synthetic teaching evals and rule matrix")
     parser.add_argument("--evals", default=str(ROOT / "tools" / "synthetic-evals.json"))
     parser.add_argument("--matrix", default=str(ROOT / "docs" / "rule-matrix.md"))

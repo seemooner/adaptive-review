@@ -4,7 +4,7 @@ import json
 import sys
 from copy import deepcopy
 from pathlib import Path
-from validate_progress import check, load, pairs, run, save, validate
+from validate_progress import check, ensure_utf8_stdio, load, pairs, run, save, validate
 
 ALLOWED_FORMAL_ITEM_KEYS = frozenset("id text chapter points options multi topic_ids".split())
 LOCKED_STATES = ("pending", "graded", "archived")
@@ -534,6 +534,7 @@ def _read_snapshot_file(path_str):
 
 
 def main():
+    ensure_utf8_stdio()
     if "--into" in sys.argv:
         parser = argparse.ArgumentParser(description="Import formal snapshot into existing course JSON")
         parser.add_argument("snapshot")
