@@ -116,6 +116,7 @@ jobs:
       - run: python -m unittest discover -s tools -p "test_*.py" -v
       - run: python adaptive-review/scripts/validate_progress.py adaptive-review/assets/progress-template.json
       - run: python tools/build.py --check
+      - run: python tools/eval_teaching.py
       - run: node tools/test-ui.cjs
   browser:
     needs: verify

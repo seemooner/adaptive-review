@@ -25,10 +25,15 @@
 在解压后的 adaptive-review 目录执行，Python 3.10+，依赖 jsonschema[format]>=4.18。输入本地可信副本；输出使用未占用的新文件名。先人工检查隐私、同题历史及自由文本泄题。--reviewed 表示已检查。
 
     python scripts/validate_progress.py assets/progress-template.json
+    python scripts/validate_material_index.py material-index.json
+    python scripts/render_ui.py quiz.json quiz.html
     python scripts/migrate_progress.py old-1.1.json new-1.2.json
+    python scripts/merge_progress.py a.json b.json --preview
     python scripts/merge_progress.py a.json b.json merged.json
+    python scripts/export_progress.py new-1.2.json --scan-only
     python scripts/export_progress.py new-1.2.json backup.json --reviewed
     python scripts/convert_sheet.py sheet.json new-course.json 育种学 session-01 --unassisted
+    python scripts/convert_sheet.py sheet.json --into course.json --preview --unassisted
     python scripts/mobile_backup.py verify part-1-of-2.txt part-2-of-2.txt
     python -m unittest discover -s tests
 

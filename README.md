@@ -75,7 +75,7 @@ python -m playwright install chromium
 python tools/test-browser.py
 ```
 
-桌面和手机视口测试不等于真实 App 验收。ChatGPT Android、Gemini Android 与 NotebookLM 的可复跑合成用例见[移动端验收说明](docs/mobile-acceptance.md)。测试状态见页首 CI。
+桌面和手机视口测试不等于真实 App 验收。ChatGPT Android、Gemini Android 与 NotebookLM 的可复跑合成用例见[移动端验收说明](docs/mobile-acceptance.md)，多端规则对照见[规则对照表](docs/rule-matrix.md)。离线用例校验运行 `python tools/eval_teaching.py`（付费模型实测仅限手动按需执行，不随推送调用）。测试状态见页首 CI。
 
 ### 维护与发布
 
