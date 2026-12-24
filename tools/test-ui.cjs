@@ -101,3 +101,14 @@ const receipt={id:'a',at};
   assert.throws(()=>vp({meta:{target_score_rate:0.8,completed_unit_ids:[]},quiz:'bad',quiz_history:[],attempts:[]}));
   assert.throws(()=>vp({meta:{target_score_rate:0.8,completed_unit_ids:[]},quiz:null,quiz_history:[null],attempts:[]}));
 }
+
+// 6. privacy reminder helper (position-only, no PII echo)
+{
+  const html=fs.readFileSync('adaptive-review/assets/ui/answer-sheet.html','utf8');
+  const js=html.split('<script>').pop().split('</script>')[0];
+  const helper=js.slice(js.indexOf('function scanExportPrivacy('),js.indexOf('// end helpers'));
+  const pii='alice@example.com';
+  const hits=vm.runInNewContext('const s={answers:{q0:'+JSON.stringify('联系 '+pii+' 13800138000')+'},history:[]};'+helper+';scanExportPrivacy()');
+  assert.deepEqual(Array.from(hits),['第 1 题']);
+  assert.ok(!hits.join(',').includes(pii));
+}
