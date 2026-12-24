@@ -46,18 +46,22 @@ function validateBank(d,questions){
  }
 }
 function validateProgress(d){
+ const plain=x=>x&&typeof x==='object'&&!Array.isArray(x);
  const rate=d.meta.target_score_rate,units=d.meta.completed_unit_ids;
  if(rate!=null&&(!Number.isFinite(rate)||rate<0||rate>1))throw Error();
  if(units!=null&&(!Array.isArray(units)||!units.every(x=>typeof x==='string')))throw Error();
+ if(d.quiz!=null&&!plain(d.quiz))throw Error();
  const points=new Map(),seen=new Set();
  for(const quiz of [...d.quiz_history,...(d.quiz?[d.quiz]:[])]){
+   if(!plain(quiz)||!Array.isArray(quiz.questions))throw Error();
    for(const q of quiz.questions){
-     if(typeof q.id!=='string'||points.has(q.id)||!Number.isFinite(q.points)||q.points<0)throw Error();
+     if(!plain(q)||typeof q.id!=='string'||points.has(q.id)||!Number.isFinite(q.points)||q.points<0)throw Error();
      points.set(q.id,q.points);
    }
  }
  let total=0;
  for(const a of d.attempts){
+   if(!plain(a))throw Error();
    const id=JSON.stringify([a.question_id,a.round]);
    if(!points.has(a.question_id)||!Number.isSafeInteger(a.round)||a.round<1||seen.has(id))throw Error();
    seen.add(id);
