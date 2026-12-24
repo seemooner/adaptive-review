@@ -29,6 +29,7 @@
     python scripts/merge_progress.py a.json b.json merged.json
     python scripts/export_progress.py new-1.2.json backup.json --reviewed
     python scripts/convert_sheet.py sheet.json new-course.json 育种学 session-01 --unassisted
+    python scripts/mobile_backup.py verify part-1-of-2.txt part-2-of-2.txt
     python -m unittest discover -s tests
 
 转换仅限已确认所有轮次都未受助、未看过答案的正式网页卷，--unassisted 是对此的明确声明。转换生成独立课程副本，题目默认中等优先级，策略与资料出处需复核。已锁定卷处于 pending，不能计入成绩。受助卷需导师按题录入提示与揭题状态。无需转换也可在原页面恢复。
