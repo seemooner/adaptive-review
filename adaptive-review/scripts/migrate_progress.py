@@ -2,7 +2,7 @@
 import sys,json
 from copy import deepcopy
 from pathlib import Path
-from validate_progress import validate,check,run,save,pairs
+from validate_progress import validate,check,run,save,pairs,ensure_utf8_stdio
 
 def migrate(source):
     d=deepcopy(source)
@@ -28,6 +28,7 @@ def migrate(source):
     return validate(d)
 
 def main():
+    ensure_utf8_stdio()
     if len(sys.argv)!=3: sys.exit('migrate_progress.py OLD NEW')
     p=Path(sys.argv[1])
     check(p.stat().st_size<=16*1024*1024,'文件过大')

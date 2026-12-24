@@ -1,0 +1,279 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:adaptive-review:ui-data:1.2",
+  "title": "Adaptive Review Offline UI Data Payload Schema",
+  "description": "Validates DATA JSON payloads rendered into single-file offline HTML pages.",
+  "type": "object",
+  "required": [
+    "kind",
+    "id",
+    "revision",
+    "title",
+    "items",
+    "target",
+    "rules"
+  ],
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "quiz-group",
+        "answer-sheet",
+        "question-bank",
+        "flashcards",
+        "dashboard"
+      ]
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "target": {
+      "type": "number",
+      "minimum": 0
+    },
+    "rules": {
+      "type": "string"
+    },
+    "course": {
+      "type": "string",
+      "minLength": 1
+    },
+    "session_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "quiz-group",
+              "answer-sheet"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "items": {
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "text",
+                "chapter",
+                "points"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "chapter": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "points": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "options": {
+                  "type": "object",
+                  "minProperties": 2,
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "multi": {
+                  "type": "boolean"
+                },
+                "topic_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "question-bank"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "items": {
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "text",
+                "chapter",
+                "options",
+                "key",
+                "multi",
+                "why",
+                "points"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "chapter": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "options": {
+                  "type": "object",
+                  "minProperties": 2,
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "key": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                },
+                "multi": {
+                  "type": "boolean"
+                },
+                "why": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "points": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "topic_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "flashcards"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "items": {
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "text",
+                "chapter",
+                "back"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "chapter": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "back": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "topic_ids": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "minItems": 1,
+                  "uniqueItems": true
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "dashboard"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "items": {
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  ],
+  "additionalProperties": false
+}

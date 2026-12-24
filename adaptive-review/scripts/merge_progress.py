@@ -1,33 +1,320 @@
+"""Conflict-aware semantic merge for Adaptive Review 1.2 progress files."""
+import argparse
+import json
 import sys
 from copy import deepcopy
-from validate_progress import load, save, run, validate, check
+from datetime import timedelta
+from validate_progress import check, date, ensure_utf8_stdio, load, run, save, validate
 
-def merge(left,right):
-    result=deepcopy(validate(left))
-    validate(right)
-    union={'attempts','quick_notes','unfinished_tasks','wrong_question_ids','corrections','legacy_notes'}
-    for k in (left.keys()|right.keys())-union:
-        check(left.get(k)==right.get(k),'需要人工选择基准: '+k)
-    for k in union:
-        if k=='attempts':
-            by_id={a['id']:a for a in result.setdefault(k,[])}
-            for value in right.get(k,[]):
-                existing=by_id.get(value['id'])
-                if existing is None:
-                    result[k].append(value)
-                    by_id[value['id']]=value
-                else:
-                    check(existing==value,'作答记录冲突: '+value['id'])
+STATE_RANK = {None: 0, "draft": 1, "paused": 1, "pending": 2, "graded": 3, "archived": 4}
+MASTERY_RANK = {"untested": 0, "weak": 1, "developing": 2, "proficient": 3, "mastered": 4}
+FREE_LIST_FIELDS = ("quick_notes", "unfinished_tasks", "wrong_question_ids", "legacy_notes", "corrections")
+
+
+def _dedup_list(left_items, right_items):
+    out = []
+    dups = 0
+    added = 0
+    for item in left_items or []:
+        if item not in out:
+            out.append(deepcopy(item))
+    for item in right_items or []:
+        if item in out:
+            dups += 1
+        else:
+            out.append(deepcopy(item))
+            added += 1
+    return out, added, dups
+
+
+def _recompute_topic_evidence(topic, attempts_by_id, questions_by_id, exposed):
+    good = []
+    for aid in topic.get("evidence_attempt_ids", []):
+        a = attempts_by_id.get(aid)
+        if (
+            not a
+            or topic["id"] not in questions_by_id[a["question_id"]]["topic_ids"]
+            or a["status"] not in ("submitted", "retested")
+            or a.get("invalidated")
+        ):
             continue
-        for value in right.get(k,[]):
-            if value not in result.setdefault(k,[]):
-                result[k].append(value)
-    return validate(result)
+        max_score = a.get("max_score")
+        score = a.get("score")
+        if (
+            not any(q == a["question_id"] and r <= a["round"] for q, r in exposed)
+            and a["hint_level"] == 0
+            and isinstance(max_score, (int, float))
+            and not isinstance(max_score, bool)
+            and max_score > 0
+            and isinstance(score, (int, float))
+            and not isinstance(score, bool)
+            and score == max_score
+            and a["original_answer"].strip()
+        ):
+            good.append((date(a["submitted_at"]), a["question_id"], a.get("delayed_variant", False)))
+    delayed = [b for b in good if b[2] and any(b[0] - a[0] >= timedelta(days=1) and a[1] != b[1] for a in good)]
+    if "independent_success_count" in topic:
+        topic["independent_success_count"] = len(good)
+    if "delayed_success_count" in topic:
+        topic["delayed_success_count"] = len(delayed)
+    if "last_independent_success_at" in topic:
+        topic["last_independent_success_at"] = max((b[0] for b in good), default=None).isoformat() if good else None
+    if "last_delayed_test_at" in topic:
+        topic["last_delayed_test_at"] = max((b[0] for b in delayed), default=None).isoformat() if delayed else None
+
+
+def plan_merge(left, right):
+    """Plan a non-destructive semantic merge without mutating left or right."""
+    l_doc = deepcopy(validate(left))
+    r_doc = deepcopy(validate(right))
+    conflicts = []
+    duplicates = []
+    added = {"topics": [], "quizzes": [], "attempts": [], "list_items": 0}
+
+    for key in ("schema_version", "session_id"):
+        if l_doc.get(key) != r_doc.get(key):
+            conflicts.append(
+                dict(
+                    code=f"{key}_mismatch",
+                    message=f"需要人工选择基准: {key}",
+                    left=l_doc.get(key),
+                    right=r_doc.get(key),
+                )
+            )
+
+    l_meta = deepcopy(l_doc.get("meta") or {})
+    r_meta = deepcopy(r_doc.get("meta") or {})
+    merged_meta = deepcopy(l_meta)
+    for key in (set(l_meta) | set(r_meta)) - {"updated_at", "completed_unit_ids"}:
+        if l_meta.get(key) != r_meta.get(key):
+            conflicts.append(
+                dict(
+                    code="meta_conflict",
+                    message=f"需要人工选择基准: meta.{key}",
+                    left=l_meta.get(key),
+                    right=r_meta.get(key),
+                )
+            )
+    merged_units, _, _ = _dedup_list(l_meta.get("completed_unit_ids"), r_meta.get("completed_unit_ids"))
+    if "completed_unit_ids" in l_meta or "completed_unit_ids" in r_meta:
+        merged_meta["completed_unit_ids"] = merged_units
+    timestamps = [t for t in (l_meta.get("updated_at"), r_meta.get("updated_at")) if t]
+    if timestamps:
+        merged_meta["updated_at"] = max(timestamps, key=date)
+
+    # Globally align quizzes across both active `quiz` and `quiz_history`.
+    l_hist_ids = {q["id"] for q in l_doc["quiz_history"]}
+    r_hist_ids = {q["id"] for q in r_doc["quiz_history"]}
+    l_all = {q["id"]: q for q in l_doc["quiz_history"] + ([l_doc["quiz"]] if l_doc.get("quiz") else [])}
+    r_all = {q["id"]: q for q in r_doc["quiz_history"] + ([r_doc["quiz"]] if r_doc.get("quiz") else [])}
+    all_order = list(l_all.keys()) + [qid for qid in r_all.keys() if qid not in l_all]
+
+    merged_quizzes = {}
+    for qid in all_order:
+        if qid in l_all and qid not in r_all:
+            merged_quizzes[qid] = deepcopy(l_all[qid])
+        elif qid in r_all and qid not in l_all:
+            merged_quizzes[qid] = deepcopy(r_all[qid])
+            added["quizzes"].append(qid)
+        else:
+            lq, rq = l_all[qid], r_all[qid]
+            if (
+                lq["revision"] != rq["revision"]
+                or lq["question_order"] != rq["question_order"]
+                or lq["questions"] != rq["questions"]
+                or lq["feedback_mode"] != rq["feedback_mode"]
+            ):
+                conflicts.append(
+                    dict(
+                        code="quiz_conflict",
+                        message=f"题组定义冲突: {qid}",
+                        left=deepcopy(lq),
+                        right=deepcopy(rq),
+                    )
+                )
+                continue
+            lr, rr = lq.get("current_round", 1), rq.get("current_round", 1)
+            if (
+                lr == rr
+                and lq.get("submission_id")
+                and rq.get("submission_id")
+                and lq["submission_id"] != rq["submission_id"]
+            ):
+                conflicts.append(
+                    dict(
+                        code="receipt_conflict",
+                        message=f"题组回执冲突: {qid} 第 {lr} 轮",
+                        left=lq["submission_id"],
+                        right=rq["submission_id"],
+                    )
+                )
+                continue
+            if (rr, STATE_RANK.get(rq.get("state"), 0)) > (lr, STATE_RANK.get(lq.get("state"), 0)):
+                merged_quizzes[qid] = deepcopy(rq)
+            else:
+                merged_quizzes[qid] = deepcopy(lq)
+            if lq == rq:
+                duplicates.append(dict(kind="quiz", id=qid))
+
+    l_active_id = (l_doc.get("quiz") or {}).get("id")
+    r_active_id = (r_doc.get("quiz") or {}).get("id")
+    archived_ids = l_hist_ids | r_hist_ids
+    candidates = [qid for qid in (l_active_id, r_active_id) if qid and qid not in archived_ids]
+    unique_candidates = list(dict.fromkeys(candidates))
+    if len(unique_candidates) > 1:
+        conflicts.append(
+            dict(
+                code="active_quiz_conflict",
+                message=f"需要人工选择基准: 存在两个不同未归档题组 {unique_candidates}",
+                left=l_active_id,
+                right=r_active_id,
+            )
+        )
+        active_quiz_id = None
+    elif len(unique_candidates) == 1:
+        active_quiz_id = unique_candidates[0]
+    else:
+        active_quiz_id = None
+
+    merged_quiz = deepcopy(merged_quizzes[active_quiz_id]) if active_quiz_id in merged_quizzes else None
+    merged_history = [
+        deepcopy(merged_quizzes[qid]) for qid in all_order if qid in merged_quizzes and qid != active_quiz_id
+    ]
+
+    # Merge attempts by both id and (question_id, round); preserve both sides on conflict.
+    merged_attempts = deepcopy(l_doc["attempts"])
+    by_id = {a["id"]: a for a in merged_attempts}
+    by_key = {(a["question_id"], a["round"]): a for a in merged_attempts}
+    for ra in r_doc["attempts"]:
+        key = (ra["question_id"], ra["round"])
+        ex_id = by_id.get(ra["id"])
+        ex_key = by_key.get(key)
+        if ex_id is not None:
+            if ex_id == ra:
+                duplicates.append(dict(kind="attempt", id=ra["id"]))
+            else:
+                conflicts.append(
+                    dict(
+                        code="answer_conflict",
+                        message=f"作答记录冲突: {ra['id']}",
+                        left=deepcopy(ex_id),
+                        right=deepcopy(ra),
+                    )
+                )
+        elif ex_key is not None:
+            conflicts.append(
+                dict(
+                    code="answer_conflict",
+                    message=f"作答记录冲突: {ra['question_id']} 第 {ra['round']} 轮",
+                    left=deepcopy(ex_key),
+                    right=deepcopy(ra),
+                )
+            )
+        else:
+            cp = deepcopy(ra)
+            merged_attempts.append(cp)
+            by_id[cp["id"]] = cp
+            by_key[key] = cp
+            added["attempts"].append(cp["id"])
+
+    # Merge topics by id (never pick mastery or scores by updated_at).
+    topics_by_id = {t["id"]: deepcopy(t) for t in l_doc["topics"]}
+    topic_order = [t["id"] for t in l_doc["topics"]]
+    for rt in r_doc["topics"]:
+        tid = rt["id"]
+        if tid not in topics_by_id:
+            topics_by_id[tid] = deepcopy(rt)
+            topic_order.append(tid)
+            added["topics"].append(tid)
+            continue
+        lt = topics_by_id[tid]
+        for field in ("name", "unit_id", "exam_priority", "prerequisites"):
+            if lt.get(field) != rt.get(field):
+                conflicts.append(
+                    dict(
+                        code="topic_conflict",
+                        message=f"知识点冲突: {tid}.{field}",
+                        left=lt.get(field),
+                        right=rt.get(field),
+                    )
+                )
+        ev, _, _ = _dedup_list(lt.get("evidence_attempt_ids"), rt.get("evidence_attempt_ids"))
+        if ev or "evidence_attempt_ids" in lt or "evidence_attempt_ids" in rt:
+            lt["evidence_attempt_ids"] = ev
+        if MASTERY_RANK.get(rt["mastery"], 0) > MASTERY_RANK.get(lt["mastery"], 0):
+            lt["mastery"] = rt["mastery"]
+        for opt in ("independent_success_count", "delayed_success_count", "last_independent_success_at", "last_delayed_test_at"):
+            if opt in rt and opt not in lt:
+                lt[opt] = rt[opt]
+
+    if conflicts:
+        return {"added": added, "duplicates": duplicates, "conflicts": conflicts, "merged": None}
+
+    questions_by_id = {q["id"]: q for qz in merged_history + ([merged_quiz] if merged_quiz else []) for q in qz["questions"]}
+    attempts_by_id = {a["id"]: a for a in merged_attempts}
+    exposed = {(a["question_id"], a["round"]) for a in merged_attempts if a["answer_revealed"]}
+    merged_topics = []
+    for tid in topic_order:
+        t = topics_by_id[tid]
+        _recompute_topic_evidence(t, attempts_by_id, questions_by_id, exposed)
+        merged_topics.append(t)
+
+    result = deepcopy(l_doc)
+    result["meta"] = merged_meta
+    result["topics"] = merged_topics
+    result["quiz"] = merged_quiz
+    result["quiz_history"] = merged_history
+    result["attempts"] = merged_attempts
+
+    for field in FREE_LIST_FIELDS:
+        if field in l_doc or field in r_doc:
+            items, add_n, dup_n = _dedup_list(l_doc.get(field), r_doc.get(field))
+            result[field] = items
+            added["list_items"] += add_n
+            if dup_n:
+                duplicates.append(dict(kind=field, count=dup_n))
+
+    if merged_quiz is None:
+        result["cursor_question_id"] = None
+    elif active_quiz_id == r_active_id and active_quiz_id != l_active_id:
+        result["cursor_question_id"] = r_doc.get("cursor_question_id")
+        result["next_action"] = r_doc["next_action"]
+    elif result.get("cursor_question_id") not in merged_quiz["question_order"]:
+        rc = r_doc.get("cursor_question_id")
+        result["cursor_question_id"] = rc if rc in merged_quiz["question_order"] else merged_quiz["question_order"][0]
+
+    validated = validate(result)
+    return {"added": added, "duplicates": duplicates, "conflicts": [], "merged": validated}
+
+
+def merge(left, right):
+    plan = plan_merge(left, right)
+    if plan["conflicts"]:
+        raise ValueError("; ".join(c["message"] for c in plan["conflicts"]))
+    return plan["merged"]
+
 
 def main():
-    if len(sys.argv)!=4:
-        sys.exit('merge_progress.py A B OUT')
-    save(merge(load(sys.argv[1]),load(sys.argv[2])),sys.argv[3])
+    ensure_utf8_stdio()
+    if "--preview" in sys.argv:
+        parser = argparse.ArgumentParser(description="Preview conflict-aware progress merge")
+        parser.add_argument("left")
+        parser.add_argument("right")
+        parser.add_argument("--preview", action="store_true")
+        args = parser.parse_args()
+        plan = plan_merge(load(args.left), load(args.right))
+        print(json.dumps({k: plan[k] for k in ("added", "duplicates", "conflicts")}, ensure_ascii=False, indent=2))
+        return
+    if len(sys.argv) != 4:
+        sys.exit("merge_progress.py A B OUT  (or: merge_progress.py A B --preview)")
+    save(merge(load(sys.argv[1]), load(sys.argv[2])), sys.argv[3])
 
-if __name__=='__main__':
-    run(main)
+
+if __name__ == "__main__":
+    if "--preview" in sys.argv:
+        try:
+            main()
+        except (ValueError, OSError, RecursionError, OverflowError) as exc:
+            sys.exit("未完成: " + str(exc))
+    else:
+        run(main)

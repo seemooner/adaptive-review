@@ -129,7 +129,13 @@ def validate(d):
             check(k not in t or t[k]==len(g),'统计与证据不符')
     return d
 
+def ensure_utf8_stdio():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8', errors='replace')
+
 def run(main):
+    ensure_utf8_stdio()
     try:
         main()
         print('OK')
@@ -137,4 +143,5 @@ def run(main):
         sys.exit('未完成: '+str(exc))
 
 if __name__=='__main__':
+    ensure_utf8_stdio()
     run(lambda:load(sys.argv[1]) if len(sys.argv)==2 else sys.exit('validate_progress.py FILE'))

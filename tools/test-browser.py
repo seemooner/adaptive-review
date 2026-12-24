@@ -309,6 +309,30 @@ class BrowserTests(unittest.TestCase):
                     expect(page.locator("main")).to_contain_text("1 / 2 分")
                     expect(page.locator("main")).to_contain_text("目标 80%")
 
+    def test_opt_in_local_storage_and_clear(self):
+        with self.demo("quiz-group", "mobile-390") as page:
+            # Default: memory only, does not survive reload.
+            self.choose(page, "q0", "B", "mobile-390")
+            page.reload()
+            expect(page.locator("#info")).to_contain_text("0/8 已答")
+
+            # Opt-in: persists across reload until explicitly cleared.
+            self.button(page, "开启本机暂存", "mobile-390")
+            expect(page.locator("#notice")).to_contain_text("已开启本机暂存")
+            self.choose(page, "q0", "C", "mobile-390")
+            page.reload()
+            expect(page.locator("#notice")).to_contain_text("已从本机暂存恢复")
+            expect(page.locator('input[name="q0"][value="C"]')).to_be_checked()
+            self.button(page, "清除本机暂存", "mobile-390")
+            expect(page.locator("#notice")).to_contain_text("已清除本页本机暂存")
+            page.reload()
+            expect(page.locator("#info")).to_contain_text("0/8 已答")
+
+        with self.demo("quiz-group", "mobile-390") as page:
+            page.evaluate("Object.defineProperty(window, 'localStorage', {get(){throw new Error('blocked')}})")
+            self.button(page, "开启本机暂存", "mobile-390")
+            expect(page.locator("#notice")).to_contain_text("不可用")
+
     def test_dashboard(self):
         for mode in VIEWPORTS:
             with self.subTest(viewport=mode), self.demo("dashboard", mode) as page:

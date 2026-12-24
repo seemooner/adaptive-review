@@ -1,0 +1,274 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:adaptive-review:material-index:1.0",
+  "title": "Adaptive Review Material Index Schema",
+  "description": "Independent read-only logical material index (adaptive-material-index-1.0); never embed into progress 1.2 archives.",
+  "type": "object",
+  "required": [
+    "format",
+    "index_version",
+    "scope",
+    "visible_scope",
+    "coverage_status",
+    "checked_at",
+    "enumerated_count",
+    "read_count",
+    "unavailable_items",
+    "sources"
+  ],
+  "properties": {
+    "format": {
+      "const": "adaptive-material-index-1.0"
+    },
+    "index_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "scope": {
+      "type": "string",
+      "minLength": 1
+    },
+    "visible_scope": {
+      "type": "string",
+      "minLength": 1
+    },
+    "coverage_status": {
+      "type": "string",
+      "enum": [
+        "complete_for_visible_scope",
+        "partial",
+        "unknown"
+      ]
+    },
+    "checked_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "enumerated_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "read_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "unavailable_items": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "source_id",
+          "title",
+          "locator",
+          "courses",
+          "categories",
+          "chapters",
+          "read_state",
+          "evidence",
+          "status"
+        ],
+        "properties": {
+          "source_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "locator": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "textbook",
+                "lecture",
+                "exam_scope",
+                "past_exam",
+                "answer_key",
+                "practice",
+                "lab",
+                "supplementary",
+                "personal_notes",
+                "progress",
+                "unknown"
+              ]
+            },
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true
+          },
+          "read_state": {
+            "type": "string",
+            "enum": [
+              "listed_only",
+              "partial",
+              "read_for_scope",
+              "unavailable"
+            ]
+          },
+          "evidence": {
+            "type": "string",
+            "minLength": 1
+          },
+          "version_hint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "possibly_duplicate",
+              "superseded",
+              "conflict",
+              "unconfirmed",
+              "unavailable"
+            ]
+          },
+          "related_sources": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "uniqueItems": true
+          },
+          "use_for": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "past_exam_index": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "item_id",
+          "source_id",
+          "course",
+          "locator",
+          "source_level",
+          "question_type",
+          "topic"
+        ],
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "source_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "course": {
+            "type": "string",
+            "minLength": 1
+          },
+          "locator": {
+            "type": "string",
+            "minLength": 1
+          },
+          "year": {
+            "type": [
+              "integer",
+              "string",
+              "null"
+            ]
+          },
+          "session": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "question_no": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "question_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "topic": {
+            "type": "string",
+            "minLength": 1
+          },
+          "points": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "source_level": {
+            "type": "string",
+            "enum": [
+              "verified_past",
+              "adapted",
+              "mock",
+              "predicted",
+              "unknown"
+            ]
+          },
+          "dedup_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

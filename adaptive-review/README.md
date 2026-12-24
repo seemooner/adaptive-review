@@ -25,10 +25,16 @@
 在解压后的 adaptive-review 目录执行，Python 3.10+，依赖 jsonschema[format]>=4.18。输入本地可信副本；输出使用未占用的新文件名。先人工检查隐私、同题历史及自由文本泄题。--reviewed 表示已检查。
 
     python scripts/validate_progress.py assets/progress-template.json
+    python scripts/validate_material_index.py material-index.json
+    python scripts/render_ui.py quiz.json quiz.html
     python scripts/migrate_progress.py old-1.1.json new-1.2.json
+    python scripts/merge_progress.py a.json b.json --preview
     python scripts/merge_progress.py a.json b.json merged.json
+    python scripts/export_progress.py new-1.2.json --scan-only
     python scripts/export_progress.py new-1.2.json backup.json --reviewed
     python scripts/convert_sheet.py sheet.json new-course.json 育种学 session-01 --unassisted
+    python scripts/convert_sheet.py sheet.json --into course.json --preview --unassisted
+    python scripts/mobile_backup.py verify part-1-of-2.txt part-2-of-2.txt
     python -m unittest discover -s tests
 
 转换仅限已确认所有轮次都未受助、未看过答案的正式网页卷，--unassisted 是对此的明确声明。转换生成独立课程副本，题目默认中等优先级，策略与资料出处需复核。已锁定卷处于 pending，不能计入成绩。受助卷需导师按题录入提示与揭题状态。无需转换也可在原页面恢复。
