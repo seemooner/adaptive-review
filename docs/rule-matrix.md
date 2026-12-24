@@ -1,6 +1,6 @@
 # 多端规则与能力对照表（Rule Matrix）
 
-本表用于核对 **Adaptive Review v1.2.2** 在五类运行面上的规则一致性与降级边界，配合 [synthetic-evals.json](../tools/synthetic-evals.json) 与 [eval_teaching.py](../tools/eval_teaching.py) 维护。修改规则时请同步更新本表并通过 `python tools/build.py --reviewed` 核验。
+本表用于核对 **Adaptive Review v1.3.0** 在五类运行面上的规则一致性与降级边界，配合 [synthetic-evals.json](../tools/synthetic-evals.json) 与 [eval_teaching.py](../tools/eval_teaching.py) 维护。修改规则时请同步更新本表并通过 `python tools/build.py --reviewed` 核验。
 
 | 规则 / 能力域 | ChatGPT 完整版（`SKILL.md` + `references`） | ChatGPT 轻量版（`MOBILE.txt`） | Gemini 无代码版（`gemini-mobile/SKILL.md`） | 离线单文件 HTML（`assets/ui`） | 可选本地脚本（`scripts/*.py`） |
 | --- | --- | --- | --- | --- | --- |

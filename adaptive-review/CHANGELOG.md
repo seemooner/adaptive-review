@@ -1,3 +1,12 @@
+# 1.3.0 · 2026-12-24
+
+- 拆分日常检查与显式发布流水线（`ci.yml` / `release.yml`），新增 `tools/release.py` 对版本号、标签、变更日志与校验和做强门禁核验并支持 `dry_run` 演练。
+- 新增手机端纯文本短行分段备份协议（`adaptive-review-mobile-text-1.2`）、四档保存范围语义及 `mobile_backup.py` 缺段/冲突暂停校验。
+- 增强跨会话与跨端档案互通：`convert_sheet.py` 支持导入已有课程与预览（`--into` / `--preview`）及手机文本备份桥接；`merge_progress.py` 支持预览合并与跨轮次去重对齐。
+- 新增独立资料索引 Schema 与校验器（`material-index-schema.json`、`validate_material_index.py`）及离线出卷 HTML 渲染器（`ui-schema.json`、`render_ui.py`）。
+- 离线网页模板新增默认关闭、按课程与版本隔离的可选本机暂存开关/清除按钮及导出前纯位置隐私提示；`export_progress.py` 新增纯本地字段位置级隐私与泄题预检（`--scan-only` / `--reviewed`）。
+- 新增五端规则对照表（`docs/rule-matrix.md`）与零联网离线合成教学评测（`tools/eval_teaching.py`），修复 Windows 非 UTF-8 控制台编码输出；学习档案格式保持 1.2 向后兼容。
+
 # 1.2.2 · 2026-12-23
 
 - 修复单选恢复、多轮答卷校验与回执生成失败时的状态异常。
