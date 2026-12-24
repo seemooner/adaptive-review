@@ -12,7 +12,14 @@ examples = json.loads((tools / 'examples.json').read_text(encoding='utf8'))
 if set(examples) != {'dashboard','answer-sheet','question-bank','quiz-group','flashcards'}:
     sys.exit('Missing or extra UI examples')
 for name, data in examples.items():
-    payload = json.dumps(data, ensure_ascii=False).replace('<', r'\u003c')
+    payload = (
+        json.dumps(data, ensure_ascii=False)
+        .replace('<', r'\u003c')
+        .replace('>', r'\u003e')
+        .replace('&', r'\u0026')
+        .replace('\u2028', r'\u2028')
+        .replace('\u2029', r'\u2029')
+    )
     out = full / 'assets/ui' / (name + '.html')
     html = template.replace('@@DATA@@', payload)
     if '--check' in sys.argv:
@@ -20,6 +27,12 @@ for name, data in examples.items():
             sys.exit(f'Regenerate {name} with python tools/build.py')
     else:
         out.write_text(html, encoding='utf8', newline='\n')
+bundled_tpl = full / 'assets/ui/template.html.in'
+if '--check' in sys.argv:
+    if not bundled_tpl.is_file() or bundled_tpl.read_text(encoding='utf8') != template:
+        sys.exit('Sync template.html.in with python tools/build.py')
+else:
+    bundled_tpl.write_text(template, encoding='utf8', newline='\n')
 
 mobile = root / 'gemini-mobile/SKILL.md'
 version = (full / 'SKILL.md').read_text(encoding='utf8').split('# 随身学习与备考 · ')[1].splitlines()[0]
