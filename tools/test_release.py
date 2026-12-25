@@ -238,6 +238,8 @@ class ReleaseToolTests(unittest.TestCase):
         self.assertIn("workflow_dispatch:", rel_text)
         self.assertIn("tags:", rel_text)
         self.assertIn("release.py test-package", rel_text)
+        self.assertIn("git fetch --tags --force origin", rel_text)
+        self.assertNotIn("git fetch --tags origin", rel_text)
         self.assertNotIn("pull_request", rel_text)
         self.assertNotIn("branches:", rel_text)
 

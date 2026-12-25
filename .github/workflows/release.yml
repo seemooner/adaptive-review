@@ -71,7 +71,7 @@ jobs:
             exit 1
           fi
           git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
-          git fetch --tags origin
+          git fetch --tags --force origin
           git checkout --detach "$TARGET_COMMIT"
           if [ ! -f tools/release.py ]; then
             echo "ERROR: target commit $TARGET_COMMIT does not include tools/release.py" >&2
@@ -160,7 +160,7 @@ jobs:
           REPO_SLUG: ${{ github.repository }}
         run: |
           set -euo pipefail
-          git fetch --tags origin
+          git fetch --tags --force origin
           python tools/release.py package --tag "$TAG" --target "$TARGET_COMMIT" --out dist
           (cd dist && sha256sum -c SHA256SUMS.txt)
           python tools/release.py test-package --zip "dist/adaptive-review-$TAG.zip"
