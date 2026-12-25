@@ -11,6 +11,7 @@ STORAGE_SCOPES = ("chat_only", "page_memory", "text_or_file_copy", "verified_per
 STATES = ("draft", "paused", "pending", "graded", "archived")
 LOCKED_STATES = ("pending", "graded", "archived")
 GRADED_STATES = ("graded", "archived")
+STATE_RANK = {"draft": 0, "paused": 0, "pending": 1, "graded": 2, "archived": 3}
 NEXT_ACTIONS = ("resume", "review", "learn", "summary", "pause")
 QUESTION_TYPES = (
     "single_choice",
@@ -307,6 +308,30 @@ def _validate_doc(doc: dict) -> None:
         scores = h.get("scores") or {}
         max_scores = h.get("max_scores") or {}
         statuses = h.get("statuses") or {}
+        grading_bases = h.get("grading_bases") or {}
+        hint_levels = h.get("hint_levels") or {}
+        answer_revealed = h.get("answer_revealed") or {}
+        h_state = h.get("state")
+        if h_state is not None and h_state not in LOCKED_STATES:
+            raise BackupConflictError("invalid_format", f"Invalid history state for round {hr}: {h_state!r}")
+        if h_state == "pending" and (scores or grading_bases):
+            raise BackupConflictError("invalid_format", f"History round {hr} in pending state cannot carry scores or grading_bases")
+        if not isinstance(grading_bases, dict) or not all(
+            isinstance(k, str) and v in GRADING_BASES for k, v in grading_bases.items()
+        ):
+            raise BackupConflictError("invalid_format", f"Invalid history grading_bases in round {hr}")
+        if not isinstance(hint_levels, dict) or not all(
+            isinstance(k, str) and isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 4
+            for k, v in hint_levels.items()
+        ):
+            raise BackupConflictError("invalid_format", f"Invalid history hint_levels in round {hr}")
+        if not isinstance(answer_revealed, dict) or not all(
+            isinstance(k, str) and isinstance(v, bool) for k, v in answer_revealed.items()
+        ):
+            raise BackupConflictError("invalid_format", f"Invalid history answer_revealed in round {hr}")
+        for qid in set(hint_levels) & set(answer_revealed):
+            if (hint_levels[qid] == 4) != answer_revealed[qid]:
+                raise BackupConflictError("invalid_format", f"History hint_level/answer_revealed mismatch for {qid} in round {hr}")
         for qid, st in statuses.items():
             if st not in ("pending", "submitted", "retested"):
                 raise BackupConflictError("invalid_format", f"Invalid history status for {qid}: {st!r}")
@@ -864,23 +889,30 @@ def _check_score_maps_conflict(
 def _round_records(doc: dict) -> dict[int, dict]:
     records: dict[int, dict] = {}
     for h in doc.get("history") or []:
-        graded = bool(h.get("scores")) or any(
-            st in ("submitted", "retested") for st in (h.get("statuses") or {}).values()
-        )
+        raw_state = h.get("state")
+        if raw_state in LOCKED_STATES:
+            h_state = raw_state
+        else:
+            inferred_graded = bool(h.get("scores")) or any(
+                st in ("submitted", "retested") for st in (h.get("statuses") or {}).values()
+            )
+            h_state = "graded" if inferred_graded else "pending"
         records[h["round"]] = {
             "submission_id": h.get("submission_id"),
             "submitted_at": h.get("submitted_at"),
             "locked": True,
-            "graded": graded,
-            "state": "graded" if graded else "pending",
+            "graded": h_state in GRADED_STATES,
+            "state": h_state,
             "from_history": True,
             "answers": dict(h.get("answers") or {}),
             "scores": dict(h.get("scores") or {}),
             "max_scores": dict(h.get("max_scores") or {}),
             "statuses": dict(h.get("statuses") or {}),
-            "grading_bases": {},
-            "hint_levels": {},
-            "answer_revealed": {},
+            "grading_bases": dict(h.get("grading_bases") or {}),
+            "hint_levels": dict(h.get("hint_levels") or {}),
+            "answer_revealed": {
+                k: bool(v) for k, v in (h.get("answer_revealed") or {}).items()
+            },
         }
     records[doc["round"]] = {
         "submission_id": doc.get("submission_id"),
@@ -951,6 +983,12 @@ def restore_backup(parts: list[str], current: dict | None = None) -> dict:
                             "receipt_conflict",
                             f"Receipt '{inc_sid}' conflicts with existing record in round {cr}",
                         )
+                    if crec["locked"] and STATE_RANK[inc_rec["state"]] < STATE_RANK[crec["state"]]:
+                        raise BackupConflictError(
+                            "state_conflict",
+                            f"Cannot downgrade receipt '{inc_sid}' in round {cr} "
+                            f"from '{crec['state']}' to '{inc_rec['state']}'",
+                        )
                     if crec["graded"]:
                         if not inc_rec["graded"]:
                             raise BackupConflictError(
@@ -996,20 +1034,10 @@ def restore_backup(parts: list[str], current: dict | None = None) -> dict:
                         "state_conflict",
                         f"Cannot overwrite locked round {r} with unlocked state '{incoming['state']}'",
                     )
-                if cur_rec["graded"] and not inc_rec["graded"]:
+                if cur_rec["locked"] and STATE_RANK[inc_rec["state"]] < STATE_RANK[cur_rec["state"]]:
                     raise BackupConflictError(
                         "state_conflict",
-                        f"Cannot downgrade graded round {r} to '{inc_rec['state']}'",
-                    )
-                if (
-                    not cur_rec["from_history"]
-                    and not inc_rec["from_history"]
-                    and cur_rec["state"] == "archived"
-                    and inc_rec["state"] != "archived"
-                ):
-                    raise BackupConflictError(
-                        "state_conflict",
-                        f"Cannot downgrade archived round {r} to '{inc_rec['state']}'",
+                        f"Cannot downgrade locked round {r} from '{cur_rec['state']}' to '{inc_rec['state']}'",
                     )
                 either_locked = cur_rec["locked"] or inc_rec["locked"]
                 for qid in set(inc_rec["answers"]) & set(cur_rec["answers"]):
@@ -1040,32 +1068,32 @@ def restore_backup(parts: list[str], current: dict | None = None) -> dict:
                         round_num=r,
                     )
                 if both_graded:
-                    for qid in set(cur_rec["statuses"]) & set(inc_rec["statuses"]):
-                        if cur_rec["statuses"][qid] != inc_rec["statuses"][qid]:
+                    for qid, cur_st in cur_rec["statuses"].items():
+                        if qid not in inc_rec["statuses"] or inc_rec["statuses"][qid] != cur_st:
                             raise BackupConflictError(
                                 "score_conflict",
-                                f"Historical status conflict on {qid} round {r}: "
-                                f"current={cur_rec['statuses'][qid]!r} vs incoming={inc_rec['statuses'][qid]!r}",
+                                f"Historical status conflict or deletion on {qid} round {r}: "
+                                f"current={cur_st!r} vs incoming={inc_rec['statuses'].get(qid)!r}",
                             )
-                    for qid in set(cur_rec["grading_bases"]) & set(inc_rec["grading_bases"]):
-                        if cur_rec["grading_bases"][qid] != inc_rec["grading_bases"][qid]:
+                    for qid, cur_gb in cur_rec["grading_bases"].items():
+                        if qid not in inc_rec["grading_bases"] or inc_rec["grading_bases"][qid] != cur_gb:
                             raise BackupConflictError(
                                 "score_conflict",
-                                f"Historical grading_basis conflict on {qid} round {r}: "
-                                f"current={cur_rec['grading_bases'][qid]!r} vs "
-                                f"incoming={inc_rec['grading_bases'][qid]!r}",
+                                f"Historical grading_basis conflict or deletion on {qid} round {r}: "
+                                f"current={cur_gb!r} vs incoming={inc_rec['grading_bases'].get(qid)!r}",
                             )
-                if cur_rec["locked"] and not cur_rec["from_history"] and not inc_rec["from_history"]:
-                    for qid in set(cur_rec["hint_levels"]) & set(inc_rec["hint_levels"]):
-                        if inc_rec["hint_levels"][qid] < cur_rec["hint_levels"][qid]:
+                if cur_rec["locked"]:
+                    for qid, cur_hl in cur_rec["hint_levels"].items():
+                        if qid not in inc_rec["hint_levels"] or inc_rec["hint_levels"][qid] != cur_hl:
                             raise BackupConflictError(
                                 "state_conflict",
-                                f"Cannot roll back hint/reveal state on locked round {r} question {qid}",
+                                f"Hint state conflict or deletion on locked round {r} question {qid}",
                             )
-                        if cur_rec["answer_revealed"][qid] and not inc_rec["answer_revealed"][qid]:
+                    for qid, cur_rev in cur_rec["answer_revealed"].items():
+                        if qid not in inc_rec["answer_revealed"] or inc_rec["answer_revealed"][qid] != cur_rev:
                             raise BackupConflictError(
                                 "state_conflict",
-                                f"Cannot roll back hint/reveal state on locked round {r} question {qid}",
+                                f"Reveal state conflict or deletion on locked round {r} question {qid}",
                             )
     return copy.deepcopy(incoming)
 
