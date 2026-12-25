@@ -188,9 +188,46 @@ class ReleaseToolTests(unittest.TestCase):
             with self.assertRaisesRegex(release.ReleaseError, "Network error"):
                 release.check_remote_release("seemooner/adaptive-review", "v1.2.3", token="tok")
 
+    def test_packaged_archive_isolation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            good_zip = tmp_path / "good.zip"
+            with zipfile.ZipFile(good_zip, "w") as zf:
+                zf.writestr("adaptive-review/SKILL.md", "# Test\n")
+                zf.writestr("adaptive-review/LICENSE", "MIT\n")
+                zf.writestr(
+                    "adaptive-review/tests/test_ok.py",
+                    "import unittest\n"
+                    "class Ok(unittest.TestCase):\n"
+                    "    def test_ok(self):\n"
+                    "        self.assertTrue(True)\n",
+                )
+                zf.writestr("adaptive-review/scripts/validate_progress.py", "print('OK')\n")
+                zf.writestr("adaptive-review/assets/progress-template.json", "{}\n")
+            msg = release.test_packaged_archive(zip_path=good_zip)
+            self.assertIn("passed isolated tests", msg)
+
+            bad_zip = tmp_path / "bad.zip"
+            with zipfile.ZipFile(bad_zip, "w") as zf:
+                zf.writestr("adaptive-review/SKILL.md", "# Test\n")
+                zf.writestr("adaptive-review/LICENSE", "MIT\n")
+                zf.writestr(
+                    "adaptive-review/tests/test_escape.py",
+                    "from pathlib import Path\n"
+                    "import unittest\n"
+                    "class Escape(unittest.TestCase):\n"
+                    "    def test_escape(self):\n"
+                    "        (Path(__file__).resolve().parents[1].parent / 'tools' / 'examples.json').read_text(encoding='utf-8')\n",
+                )
+                zf.writestr("adaptive-review/scripts/validate_progress.py", "print('OK')\n")
+                zf.writestr("adaptive-review/assets/progress-template.json", "{}\n")
+            with self.assertRaisesRegex(release.ReleaseError, "Isolated package check failed"):
+                release.test_packaged_archive(zip_path=bad_zip)
+
     def test_workflow_contracts(self):
         ci_text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("concurrency:", ci_text)
+        self.assertIn("release.py test-package", ci_text)
         self.assertNotIn("contents: write", ci_text)
         self.assertNotIn("\n  release:", ci_text)
         self.assertNotIn("gh release", ci_text)
@@ -200,6 +237,7 @@ class ReleaseToolTests(unittest.TestCase):
         self.assertIn("cancel-in-progress: false", rel_text)
         self.assertIn("workflow_dispatch:", rel_text)
         self.assertIn("tags:", rel_text)
+        self.assertIn("release.py test-package", rel_text)
         self.assertNotIn("pull_request", rel_text)
         self.assertNotIn("branches:", rel_text)
 

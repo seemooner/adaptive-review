@@ -91,11 +91,21 @@ class Regression(unittest.TestCase):
 
     def test_formal_order(self):
         from convert_sheet import convert
-        from test_progress import root,json
-        data=json.loads((root.parent/'tools/examples.json').read_text('utf8'))['quiz-group']
+        data=dict(
+            kind='quiz-group',
+            id='demo-quiz-group',
+            revision=1,
+            title='formal-order-fixture',
+            items=[
+                dict(id='t1',text='q1',chapter='unit',multi=False,options={'A':'1','B':'2'},points=2),
+                dict(id='t2',text='q2',chapter='unit',multi=True,options={'A':'1','B':'2'},points=2),
+            ],
+            target=2,
+            rules='strict',
+        )
         s=dict(format='adaptive-ui-1.2',data=data,state='draft',current=0,
-               order=list(range(len(data['items']))),history=[],receipt=None,round=1,answers={})
-        self.assertEqual(convert(s,'course','s1')['quiz']['question_order'][0],data['items'][0]['id'])
+               order=[0,1],history=[],receipt=None,round=1,answers={})
+        self.assertEqual(convert(s,'course','s1')['quiz']['question_order'],['t1','t2'])
         s['order'].reverse()
         with self.assertRaisesRegex(ValueError,'题序'):
             convert(s,'course','s1')

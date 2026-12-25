@@ -30,6 +30,7 @@ jobs:
       - run: python tools/build.py --check
       - run: python tools/eval_teaching.py
       - run: node tools/test-ui.cjs
+      - run: python tools/release.py test-package
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 10
