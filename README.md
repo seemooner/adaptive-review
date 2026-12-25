@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/seemooner/adaptive-review/actions/workflows/ci.yml/badge.svg)](https://github.com/seemooner/adaptive-review/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/seemooner/adaptive-review)](https://github.com/seemooner/adaptive-review/releases/latest)
 
-**v1.2.2** · 面向大学课程学习、考试复习、真题训练和长期知识掌握的跨平台 AI Skill。
+**v1.3.0** · 面向大学课程学习、考试复习、真题训练和长期知识掌握的跨平台 AI Skill。
 
 Adaptive Review is a modular, platform-aware study and exam-preparation skill with source indexing, guided learning, assessments and progress tracking.
 
@@ -10,10 +10,10 @@ Adaptive Review is a modular, platform-aware study and exam-preparation skill wi
 
 | 版本 | 适用环境 | 入口 / 下载 |
 | --- | --- | --- |
-| 完整版 | ChatGPT、Codex 或其他支持技能文件和可选代码执行的环境 | [SKILL.md](adaptive-review/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.2.2/adaptive-review-v1.2.2.zip) |
-| Gemini Mobile 无代码版 | Gemini 移动端，尤其是关联 NotebookLM 且无法执行脚本的会话 | [SKILL.md](gemini-mobile/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.2.2/adaptive-review-gemini-mobile-v1.2.2.zip) |
+| 完整版 | ChatGPT、Codex 或其他支持技能文件和可选代码执行的环境 | [SKILL.md](adaptive-review/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.3.0/adaptive-review-v1.3.0.zip) |
+| Gemini Mobile 无代码版 | Gemini 移动端，尤其是关联 NotebookLM 且无法执行脚本的会话 | [SKILL.md](gemini-mobile/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.3.0/adaptive-review-gemini-mobile-v1.3.0.zip) |
 
-[SHA-256 校验值](https://github.com/seemooner/adaptive-review/releases/download/v1.2.2/SHA256SUMS.txt)
+[SHA-256 校验值](https://github.com/seemooner/adaptive-review/releases/download/v1.3.0/SHA256SUMS.txt)
 
 ## 核心功能
 
@@ -22,7 +22,7 @@ Adaptive Review is a modular, platform-aware study and exam-preparation skill wi
 - 交互题组、独立题库、闪卡、计算与主观题答题卡。
 - 正式交卷与草稿分离，采分点批改、错因诊断、错题变式和历史原答保留。
 - 当场学习推进与跨日掌握分离；复习档案可备份和恢复。
-- 完整版含 14 个参考模块、5 个 HTML 模板、5 个可选 Python 工具及测试。
+- 完整版含 14 个参考模块、5 个 HTML 模板、8 个可选 Python 工具及测试。
 
 ## 快速开始
 

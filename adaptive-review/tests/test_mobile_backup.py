@@ -89,6 +89,8 @@ def demo_graded_round2() -> dict:
                 "Q2": "simulated_rubric",
                 "Q3": "simulated_rubric",
             },
+            "hint_levels": {"Q1": 0, "Q2": 0, "Q3": 0},
+            "answer_revealed": {"Q1": False, "Q2": False, "Q3": False},
         }
     ]
     for q, score in zip(doc["questions"], (2, 3, 5)):
@@ -237,6 +239,249 @@ class MobileBackupTests(unittest.TestCase):
         self.assertEqual(restored["history"][0]["answers"]["Q3"], "总价=单价×数量\n100×4=400元")
         self.assertEqual(restored["questions"][0]["answer"], "B")
         self.assertEqual(restored["questions"][0]["score"], 2)
+
+    def test_graded_score_tampering_and_state_downgrade_pause(self):
+        graded = demo_graded_round2()
+        current = copy.deepcopy(graded)
+
+        # 1. Active graded round score tampering (identical receipt/submitted_at/answers)
+        tampered_active = copy.deepcopy(graded)
+        tampered_active["questions"][0]["score"] = 1
+        self.assertBackupError(
+            "score_conflict", mb.restore_backup, mb.dump_backup(tampered_active), current=current
+        )
+        self.assertEqual(current, graded)
+
+        # 2. History round score tampering
+        tampered_hist = copy.deepcopy(graded)
+        tampered_hist["history"][0]["scores"]["Q1"] = 2
+        self.assertBackupError(
+            "score_conflict", mb.restore_backup, mb.dump_backup(tampered_hist), current=current
+        )
+        self.assertEqual(current, graded)
+
+        # 3. History round max_score tampering (keep score <= max_score so it reaches conflict check)
+        tampered_max = copy.deepcopy(graded)
+        tampered_max["history"][0]["max_scores"]["Q1"] = 3
+        self.assertBackupError(
+            "score_conflict", mb.restore_backup, mb.dump_backup(tampered_max), current=current
+        )
+
+        # 4. Active graded round grading_basis tampering
+        tampered_basis = copy.deepcopy(graded)
+        tampered_basis["questions"][0]["grading_basis"] = "official_rubric"
+        self.assertBackupError(
+            "score_conflict", mb.restore_backup, mb.dump_backup(tampered_basis), current=current
+        )
+
+        # 5. graded -> pending state downgrade (same receipt/submitted_at/answers)
+        downgraded_pending = copy.deepcopy(graded)
+        downgraded_pending["state"] = "pending"
+        for q in downgraded_pending["questions"]:
+            for k in ("status", "score", "max_score", "grading_basis"):
+                q.pop(k, None)
+        self.assertBackupError(
+            "state_conflict", mb.restore_backup, mb.dump_backup(downgraded_pending), current=current
+        )
+        self.assertEqual(current, graded)
+
+        # 6. archived -> graded state downgrade
+        archived = copy.deepcopy(graded)
+        archived["state"] = "archived"
+        self.assertBackupError(
+            "state_conflict", mb.restore_backup, mb.dump_backup(graded), current=archived
+        )
+
+        # 7. Omitting a locked/graded round
+        r1_only = demo_draft()
+        r1_only["round"] = 1
+        r1_only["state"] = "graded"
+        r1_only["submission_id"] = "R1-DEMO"
+        r1_only["submitted_at"] = "2026-12-23T12:00:00Z"
+        for q, sc in zip(r1_only["questions"], (0, 3, 5)):
+            q.update(status="submitted", score=sc, max_score=q["points"], grading_basis="simulated_rubric")
+        self.assertBackupError(
+            "state_conflict", mb.restore_backup, mb.dump_backup(r1_only), current=current
+        )
+        r2_no_hist = copy.deepcopy(graded)
+        r2_no_hist["history"] = []
+        self.assertBackupError(
+            "state_conflict", mb.restore_backup, mb.dump_backup(r2_no_hist), current=current
+        )
+
+        # 8. Locked-round hint_level / answer_revealed rollback
+        revealed_cur = copy.deepcopy(graded)
+        revealed_cur["questions"][0]["hint_level"] = 4
+        revealed_cur["questions"][0]["answer_revealed"] = True
+        self.assertBackupError(
+            "state_conflict", mb.restore_backup, mb.dump_backup(graded), current=revealed_cur
+        )
+        hinted_cur = copy.deepcopy(graded)
+        hinted_cur["questions"][0]["hint_level"] = 2
+        self.assertBackupError(
+            "state_conflict", mb.restore_backup, mb.dump_backup(graded), current=hinted_cur
+        )
+
+        # 9. Valid transitions still pass
+        # 9a. pending -> graded upgrade with identical receipt/submitted_at/answers
+        r2_pending = copy.deepcopy(downgraded_pending)
+        restored_up = mb.restore_backup(mb.dump_backup(graded), current=r2_pending)
+        self.assertEqual(restored_up["state"], "graded")
+        # 9b. Idempotent graded replay
+        restored_same = mb.restore_backup(mb.dump_backup(graded), current=current)
+        self.assertEqual(restored_same["state"], "graded")
+        # 9c. Advancing Round 1 archived/graded -> Round 2 with matching Round 1 in history
+        r1_archived = copy.deepcopy(r1_only)
+        r1_archived["state"] = "archived"
+        r1_archived["questions"][2]["answer"] = "总价=单价×数量\n100×4=400元"
+        graded_arch_hist = copy.deepcopy(graded)
+        graded_arch_hist["history"][0]["state"] = "archived"
+        restored_adv = mb.restore_backup(mb.dump_backup(graded_arch_hist), current=r1_archived)
+        self.assertEqual(restored_adv["round"], 2)
+        restored_adv2 = mb.restore_backup(mb.dump_backup(graded), current=r1_only | {"questions": r1_archived["questions"]})
+        self.assertEqual(restored_adv2["round"], 2)
+
+    def test_history_and_cross_round_protection_matrix(self):
+        base = demo_graded_round2()
+        base["history"][0]["state"] = "archived"
+        base["history"][0]["hint_levels"] = {"Q1": 4, "Q2": 2, "Q3": 0}
+        base["history"][0]["answer_revealed"] = {"Q1": True, "Q2": False, "Q3": False}
+        current = copy.deepcopy(base)
+
+        def assert_blocked(code: str, mut_doc: dict, cur: dict | None = None):
+            target_cur = copy.deepcopy(cur if cur is not None else current)
+            snapshot = copy.deepcopy(target_cur)
+            self.assertBackupError(code, mb.restore_backup, mb.dump_backup(mut_doc), current=target_cur)
+            self.assertEqual(target_cur, snapshot)
+
+        # 1. Active round score, synchronized points+max_score, grading_basis tampering
+        t = copy.deepcopy(base)
+        t["questions"][0]["score"] = 1
+        assert_blocked("score_conflict", t)
+
+        t = copy.deepcopy(base)
+        t["questions"][0]["points"] = 3
+        t["questions"][0]["max_score"] = 3
+        assert_blocked("score_conflict", t)
+
+        t = copy.deepcopy(base)
+        t["questions"][0]["grading_basis"] = "official_rubric"
+        assert_blocked("score_conflict", t)
+
+        # 2. History round score, max_score, grading_basis tampering
+        t = copy.deepcopy(base)
+        t["history"][0]["scores"]["Q1"] = 2
+        assert_blocked("score_conflict", t)
+
+        t = copy.deepcopy(base)
+        t["history"][0]["max_scores"]["Q1"] = 3
+        assert_blocked("score_conflict", t)
+
+        t = copy.deepcopy(base)
+        t["history"][0]["grading_bases"]["Q1"] = "official_rubric"
+        assert_blocked("score_conflict", t)
+
+        # 3. History round graded->pending and archived->graded downgrades
+        t = copy.deepcopy(base)
+        t["history"][0]["state"] = "pending"
+        for k in ("scores", "max_scores", "grading_bases"):
+            t["history"][0].pop(k, None)
+        t["history"][0]["statuses"] = {"Q1": "pending", "Q2": "pending", "Q3": "pending"}
+        assert_blocked("state_conflict", t)
+
+        t = copy.deepcopy(base)
+        t["history"][0]["state"] = "graded"
+        assert_blocked("state_conflict", t)
+
+        # 4. History round hint_level and answer_revealed rollback
+        t = copy.deepcopy(base)
+        t["history"][0]["hint_levels"]["Q2"] = 1
+        assert_blocked("state_conflict", t)
+
+        t = copy.deepcopy(base)
+        t["history"][0]["hint_levels"]["Q1"] = 0
+        t["history"][0]["answer_revealed"]["Q1"] = False
+        assert_blocked("state_conflict", t)
+
+        # 5. Deleting history protected fields (grading_bases, statuses, hint_levels, answer_revealed)
+        t = copy.deepcopy(base)
+        t["history"][0].pop("grading_bases", None)
+        assert_blocked("score_conflict", t)
+
+        t = copy.deepcopy(base)
+        t["history"][0].pop("statuses", None)
+        assert_blocked("score_conflict", t)
+
+        t = copy.deepcopy(base)
+        t["history"][0].pop("hint_levels", None)
+        assert_blocked("state_conflict", t)
+
+        t = copy.deepcopy(base)
+        t["history"][0].pop("answer_revealed", None)
+        assert_blocked("state_conflict", t)
+
+        # 6. Active round -> history transition tampering / deletion / state downgrade
+        r1_active = demo_draft()
+        r1_active["round"] = 1
+        r1_active["state"] = "archived"
+        r1_active["submission_id"] = "R1-DEMO"
+        r1_active["submitted_at"] = "2026-12-23T12:00:00Z"
+        r1_active["questions"][0].update(hint_level=4, answer_revealed=True)
+        r1_active["questions"][1].update(hint_level=2, answer_revealed=False)
+        r1_active["questions"][2]["answer"] = "总价=单价×数量\n100×4=400元"
+        for q, sc in zip(r1_active["questions"], (0, 3, 5)):
+            q.update(status="submitted", score=sc, max_score=q["points"], grading_basis="simulated_rubric")
+
+        # Tamper grading_basis during active->history transition
+        t = copy.deepcopy(base)
+        t["history"][0]["grading_bases"]["Q1"] = "official_rubric"
+        assert_blocked("score_conflict", t, cur=r1_active)
+
+        # Delete grading_basis during active->history transition
+        t = copy.deepcopy(base)
+        t["history"][0].pop("grading_bases", None)
+        assert_blocked("score_conflict", t, cur=r1_active)
+
+        # Roll back / delete hint_level & answer_revealed during active->history transition
+        t = copy.deepcopy(base)
+        t["history"][0]["hint_levels"]["Q1"] = 0
+        t["history"][0]["answer_revealed"]["Q1"] = False
+        assert_blocked("state_conflict", t, cur=r1_active)
+
+        t = copy.deepcopy(base)
+        t["history"][0].pop("hint_levels", None)
+        assert_blocked("state_conflict", t, cur=r1_active)
+
+        # Downgrade archived active R1 -> graded history R1 during transition
+        t = copy.deepcopy(base)
+        t["history"][0]["state"] = "graded"
+        assert_blocked("state_conflict", t, cur=r1_active)
+
+        # 7. Valid cross-round archiving transitions pass
+        ok_arch = mb.restore_backup(mb.dump_backup(base), current=r1_active)
+        self.assertEqual(ok_arch["history"][0]["state"], "archived")
+        self.assertEqual(ok_arch["history"][0]["hint_levels"]["Q1"], 4)
+        self.assertTrue(ok_arch["history"][0]["answer_revealed"]["Q1"])
+
+        r1_graded = copy.deepcopy(r1_active)
+        r1_graded["state"] = "graded"
+        ok_promote = mb.restore_backup(mb.dump_backup(base), current=r1_graded)
+        self.assertEqual(ok_promote["history"][0]["state"], "archived")
+
+        r2_hist_graded = copy.deepcopy(base)
+        r2_hist_graded["history"][0]["state"] = "graded"
+        ok_keep = mb.restore_backup(mb.dump_backup(r2_hist_graded), current=r1_graded)
+        self.assertEqual(ok_keep["history"][0]["state"], "graded")
+
+        # 8. Legacy compatibility: legacy current (missing optional history fields) can upgrade
+        legacy = copy.deepcopy(base)
+        for k in ("state", "grading_bases", "hint_levels", "answer_revealed"):
+            legacy["history"][0].pop(k, None)
+        ok_upgrade = mb.restore_backup(mb.dump_backup(base), current=legacy)
+        self.assertEqual(ok_upgrade["history"][0]["state"], "archived")
+        self.assertEqual(ok_upgrade["history"][0]["grading_bases"]["Q1"], "simulated_rubric")
+        # Richer current must reject stripped legacy incoming (state dropped from archived -> inferred graded)
+        assert_blocked("state_conflict", legacy, cur=base)
 
     def test_short_card_plain_text_no_table_no_answers(self):
         card = mb.format_short_card(demo_draft())

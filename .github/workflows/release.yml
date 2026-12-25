@@ -118,6 +118,7 @@ jobs:
       - run: python tools/build.py --check
       - run: python tools/eval_teaching.py
       - run: node tools/test-ui.cjs
+      - run: python tools/release.py test-package
   browser:
     needs: verify
     if: github.repository == 'seemooner/adaptive-review'
@@ -148,6 +149,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python -m pip install -r adaptive-review/requirements.txt
       - name: Package and publish release
         env:
           TAG: ${{ needs.verify.outputs.tag }}
@@ -161,6 +163,7 @@ jobs:
           git fetch --tags origin
           python tools/release.py package --tag "$TAG" --target "$TARGET_COMMIT" --out dist
           (cd dist && sha256sum -c SHA256SUMS.txt)
+          python tools/release.py test-package --zip "dist/adaptive-review-$TAG.zip"
           python tools/release.py notes --tag "$TAG" --out release-notes.md
           python tools/release.py check-remote --repo "$REPO_SLUG" --tag "$TAG"
           if [ "$DRY_RUN" = "true" ]; then

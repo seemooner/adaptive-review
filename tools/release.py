@@ -5,10 +5,11 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 TAG_RE = re.compile(r"^v(\d+\.\d+\.\d+)$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -161,7 +162,12 @@ def _verify_zip(path: Path, prefix: str, required_members: tuple[str, ...]) -> N
         names = zf.namelist()
     if not names:
         raise ReleaseError(f"Archive is empty: {path}")
-    bad = [name for name in names if not name.startswith(prefix)]
+    bad = [
+        name for name in names
+        if not name.startswith(prefix)
+        or PurePosixPath(name).is_absolute()
+        or ".." in PurePosixPath(name).parts
+    ]
     if bad:
         raise ReleaseError(f"Archive {path} has entries outside {prefix}: {bad[:3]}")
     missing = [member for member in required_members if member not in names]
@@ -236,6 +242,68 @@ def package_release(repo: Path, tag: str, target: str, out_dir: Path) -> str:
     return f"OK: packaged {tag} in {out_dir}"
 
 
+def test_packaged_archive(
+    zip_path: Path | None = None,
+    repo: Path | None = None,
+    target: str = "HEAD",
+) -> str:
+    with tempfile.TemporaryDirectory() as build_tmp, tempfile.TemporaryDirectory() as extract_tmp:
+        if zip_path is not None:
+            active_zip = zip_path
+            if not active_zip.is_file():
+                raise ReleaseError(f"Package archive missing: {active_zip}")
+        else:
+            if repo is None:
+                raise ReleaseError("Either zip_path or repo must be provided")
+            resolved = run_git(repo, "rev-parse", "--verify", f"{target}^{{commit}}").stdout.strip()
+            active_zip = Path(build_tmp) / "adaptive-review-test.zip"
+            run_git(
+                repo,
+                "archive",
+                "--format=zip",
+                "-o",
+                str(active_zip),
+                resolved,
+                "adaptive-review",
+            )
+
+        _verify_zip(
+            active_zip,
+            ASSETS_FULL_PREFIX,
+            (f"{ASSETS_FULL_PREFIX}SKILL.md", f"{ASSETS_FULL_PREFIX}LICENSE"),
+        )
+
+        extract_dir = Path(extract_tmp)
+        with zipfile.ZipFile(active_zip, "r") as zf:
+            zf.extractall(extract_dir)
+
+        extracted_pkg = extract_dir / "adaptive-review"
+        if not extracted_pkg.is_dir():
+            raise ReleaseError(f"Extracted package directory missing: {extracted_pkg}")
+
+        checks = (
+            [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
+            [sys.executable, "scripts/validate_progress.py", "assets/progress-template.json"],
+        )
+        for cmd in checks:
+            proc = subprocess.run(
+                cmd,
+                cwd=str(extracted_pkg),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+            if proc.returncode != 0:
+                combined = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+                tail = combined[-2000:]
+                raise ReleaseError(
+                    f"Isolated package check failed ({' '.join(cmd)}):\n{tail}"
+                )
+
+        return f"OK: packaged archive {active_zip.name} passed isolated tests"
+
+
 def check_remote_release(repo_slug: str, tag: str, token: str | None = None) -> str:
     if not REPO_RE.match(repo_slug):
         raise ReleaseError(f"Invalid repository slug '{repo_slug}'; expected owner/name")
@@ -295,6 +363,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_remote.add_argument("--repo", required=True)
     p_remote.add_argument("--tag", required=True)
 
+    p_test_pkg = sub.add_parser(
+        "test-package",
+        help="Extract full package into a clean temp dir and run unit tests",
+    )
+    p_test_pkg.add_argument("--zip", dest="zip_path", default=None)
+    p_test_pkg.add_argument("--target", default="HEAD")
+    p_test_pkg.add_argument("--repo", default=".")
+
     return parser
 
 
@@ -312,6 +388,15 @@ def main(argv: list[str] | None = None) -> int:
             print(package_release(Path(args.repo).resolve(), args.tag, args.target, Path(args.out)))
         elif args.command == "check-remote":
             print(check_remote_release(args.repo, args.tag))
+        elif args.command == "test-package":
+            zip_arg = Path(args.zip_path).resolve() if args.zip_path else None
+            print(
+                test_packaged_archive(
+                    zip_path=zip_arg,
+                    repo=Path(args.repo).resolve(),
+                    target=args.target,
+                )
+            )
     except ReleaseError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
