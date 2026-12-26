@@ -6,14 +6,53 @@ from copy import deepcopy
 from evidence import (
     MASTERY_RANK,
     collect_exposed,
+    collect_exposure_map,
     evaluate_topic_evidence,
     recompute_topic_state,
+    resolve_grading_revisions,
 )
 from validate_progress import check, date, ensure_utf8_stdio, load, run, save, validate
 
 SCORING_FIELDS = ("rubric_version", "public_rules", "target_points")
 STATE_RANK = {None: 0, "draft": 1, "paused": 1, "pending": 2, "graded": 3, "archived": 4}
 FREE_LIST_FIELDS = ("quick_notes", "unfinished_tasks", "wrong_question_ids", "legacy_notes", "corrections")
+
+
+def _att_matches_rev(att, rev):
+    return (
+        att.get("score") == rev["score"]
+        and att.get("max_score") == rev["max_score"]
+        and att.get("eval_source") == rev["eval_source"]
+        and att.get("grading_status") == rev["grading_status"]
+        and (rev.get("grading_basis") is None or att.get("grading_basis") == rev["grading_basis"])
+    )
+
+
+def _att_immutable_fields(att):
+    return {
+        k: att.get(k)
+        for k in (
+            "id",
+            "question_id",
+            "round",
+            "status",
+            "original_answer",
+            "hint_level",
+            "answer_revealed",
+            "exposure_phase",
+            "submitted_at",
+            "delayed_variant",
+            "invalidated",
+            "error_types",
+            "feedback",
+        )
+    }
+
+
+def _attempt_can_promote_1_3(att, active_rev=None):
+    src = active_rev["eval_source"] if active_rev else att.get("eval_source")
+    st = active_rev["grading_status"] if active_rev else att.get("grading_status")
+    return st == "verified" and src not in (None, "legacy_unknown", "self_reported")
 
 
 def _dedup_list(left_items, right_items):
@@ -32,12 +71,22 @@ def _dedup_list(left_items, right_items):
     return out, added, dups
 
 
-def _has_new_support(topic, attempts, questions, exposed, other_ids):
+def _has_new_support(topic, attempts, questions, exposed, other_ids, *, revisions=None, schema_version="1.2"):
     """A shared old success cannot settle a new disagreement about mastery."""
     level = topic["mastery"]
     if level in ("proficient", "mastered"):
-        ev = evaluate_topic_evidence(topic, attempts, questions, exposed)
-        required = ev["delayed"] if level == "mastered" else ev["good"]
+        ev = evaluate_topic_evidence(
+            topic,
+            attempts,
+            questions,
+            exposed,
+            revisions=revisions,
+            schema_version=schema_version,
+        )
+        if schema_version == "1.3":
+            required = ev["verified_delayed"] if level == "mastered" else ev["verified_good"]
+        else:
+            required = ev["delayed"] if level == "mastered" else ev["good"]
         return any(aid not in other_ids for _, _, _, aid in required)
     # Lower levels can reflect an unsuccessful answer, but not an ungraded one.
     return any(
@@ -175,10 +224,55 @@ def plan_merge(left, right):
         deepcopy(merged_quizzes[qid]) for qid in all_order if qid in merged_quizzes and qid != active_quiz_id
     ]
 
+    ver = l_doc.get("schema_version")
+    is_1_3 = ver == "1.3"
+    merged_revisions = []
+    if is_1_3 and not conflicts:
+        l_revs = list(l_doc.get("grading_revisions") or [])
+        r_revs = list(r_doc.get("grading_revisions") or [])
+        rev_by_id = {}
+        parent_owner = {}
+        for side_revs in (l_revs, r_revs):
+            for rev in side_revs:
+                rid = rev["revision_id"]
+                if rid in rev_by_id:
+                    if rev_by_id[rid] == rev:
+                        duplicates.append(dict(kind="revision", id=rid))
+                    else:
+                        conflicts.append(
+                            dict(
+                                code="revision_conflict",
+                                message=f"评分修订 ID 冲突: {rid}",
+                                left=deepcopy(rev_by_id[rid]),
+                                right=deepcopy(rev),
+                            )
+                        )
+                    continue
+                pkey = (rev["attempt_id"], rev.get("supersedes"))
+                if pkey in parent_owner and parent_owner[pkey]["revision_id"] != rid:
+                    conflicts.append(
+                        dict(
+                            code="revision_conflict",
+                            message=f"评分修订链分叉冲突: {rev['attempt_id']} / {rev.get('supersedes')}",
+                            left=deepcopy(parent_owner[pkey]),
+                            right=deepcopy(rev),
+                        )
+                    )
+                    continue
+                cp = deepcopy(rev)
+                rev_by_id[rid] = cp
+                parent_owner[pkey] = cp
+                merged_revisions.append(cp)
+
+    l_questions_by_id = {q["id"]: q for qz in l_all.values() for q in qz["questions"]}
+    r_questions_by_id = {q["id"]: q for qz in r_all.values() for q in qz["questions"]}
+    all_questions_by_id = {**l_questions_by_id, **r_questions_by_id}
+
     # Merge attempts by both id and (question_id, round); preserve both sides on conflict.
     merged_attempts = deepcopy(l_doc["attempts"])
     by_id = {a["id"]: a for a in merged_attempts}
     by_key = {(a["question_id"], a["round"]): a for a in merged_attempts}
+    revised_aids = set()
     for ra in r_doc["attempts"]:
         key = (ra["question_id"], ra["round"])
         ex_id = by_id.get(ra["id"])
@@ -186,6 +280,38 @@ def plan_merge(left, right):
         if ex_id is not None:
             if ex_id == ra:
                 duplicates.append(dict(kind="attempt", id=ra["id"]))
+            elif is_1_3 and not conflicts and _att_immutable_fields(ex_id) == _att_immutable_fields(ra):
+                revs_for_aid = [rv for rv in merged_revisions if rv["attempt_id"] == ex_id["id"]]
+                synced = False
+                if revs_for_aid:
+                    try:
+                        res = resolve_grading_revisions(revs_for_aid, {ex_id["id"]: ex_id}, all_questions_by_id)
+                        chain = res["chains"][ex_id["id"]]
+                        tail = chain[-1]
+                        if (
+                            any(_att_matches_rev(ex_id, rv) for rv in chain)
+                            and any(_att_matches_rev(ra, rv) for rv in chain)
+                            and (_att_matches_rev(ex_id, tail) or _att_matches_rev(ra, tail))
+                        ):
+                            ex_id["score"] = tail["score"]
+                            ex_id["max_score"] = tail["max_score"]
+                            ex_id["eval_source"] = tail["eval_source"]
+                            ex_id["grading_status"] = tail["grading_status"]
+                            if tail.get("grading_basis") is not None:
+                                ex_id["grading_basis"] = tail["grading_basis"]
+                            revised_aids.add(ex_id["id"])
+                            synced = True
+                    except ValueError:
+                        synced = False
+                if not synced:
+                    conflicts.append(
+                        dict(
+                            code="answer_conflict",
+                            message=f"作答记录冲突: {ra['id']}",
+                            left=deepcopy(ex_id),
+                            right=deepcopy(ra),
+                        )
+                    )
             else:
                 conflicts.append(
                     dict(
@@ -211,15 +337,37 @@ def plan_merge(left, right):
             by_key[key] = cp
             added["attempts"].append(cp["id"])
 
+    active_rev_map = {}
+    if is_1_3 and not conflicts and merged_revisions:
+        try:
+            active_rev_map = resolve_grading_revisions(merged_revisions, by_id, all_questions_by_id)["active_by_attempt"]
+            for aid in active_rev_map:
+                if aid in by_id and not _att_matches_rev(by_id[aid], active_rev_map[aid]):
+                    conflicts.append(
+                        dict(
+                            code="revision_conflict",
+                            message=f"作答快照与生效评分修订不一致: {aid}",
+                            left=deepcopy(by_id[aid]),
+                            right=deepcopy(active_rev_map[aid]),
+                        )
+                    )
+        except ValueError as exc:
+            conflicts.append(dict(code="revision_conflict", message=str(exc), left=None, right=None))
+
     # Merge topics by id (never pick mastery or scores by updated_at or blind rank max).
     l_attempts = {a["id"]: a for a in l_doc["attempts"]}
     r_attempts = {a["id"]: a for a in r_doc["attempts"]}
-    l_exposed = collect_exposed(l_attempts.values())
-    r_exposed = collect_exposed(r_attempts.values())
-    l_questions_by_id = {q["id"]: q for qz in l_all.values() for q in qz["questions"]}
-    r_questions_by_id = {q["id"]: q for qz in r_all.values() for q in qz["questions"]}
+    l_revs_list = list(l_doc.get("grading_revisions") or []) if is_1_3 else None
+    r_revs_list = list(r_doc.get("grading_revisions") or []) if is_1_3 else None
+    if is_1_3:
+        l_exposed = collect_exposure_map(l_attempts.values(), schema_version="1.3")
+        r_exposed = collect_exposure_map(r_attempts.values(), schema_version="1.3")
+    else:
+        l_exposed = collect_exposed(l_attempts.values())
+        r_exposed = collect_exposed(r_attempts.values())
     topics_by_id = {t["id"]: deepcopy(t) for t in l_doc["topics"]}
     topic_order = [t["id"] for t in l_doc["topics"]]
+    topic_revised_ev = {}
     for rt in r_doc["topics"]:
         tid = rt["id"]
         if tid not in topics_by_id:
@@ -242,7 +390,11 @@ def plan_merge(left, right):
         r_ev = list(rt.get("evidence_attempt_ids") or [])
         l_shared_ev = {aid for aid in l_ev if aid in r_attempts}
         r_shared_ev = {aid for aid in r_ev if aid in l_attempts}
-        if l_shared_ev != r_shared_ev:
+        shared_diff = l_shared_ev ^ r_shared_ev
+        has_rev_on_topic = bool(is_1_3 and (revised_aids & (set(l_ev) | set(r_ev))))
+        if has_rev_on_topic:
+            topic_revised_ev[tid] = True
+        if shared_diff and not (is_1_3 and shared_diff <= revised_aids):
             conflicts.append(
                 dict(
                     code="evidence_conflict",
@@ -254,11 +406,17 @@ def plan_merge(left, right):
         if lt["mastery"] != rt["mastery"]:
             if MASTERY_RANK[rt["mastery"]] > MASTERY_RANK[lt["mastery"]]:
                 higher = rt
-                supported = _has_new_support(rt, r_attempts, r_questions_by_id, r_exposed, l_attempts)
+                supported = _has_new_support(
+                    rt, r_attempts, r_questions_by_id, r_exposed, l_attempts,
+                    revisions=r_revs_list, schema_version=ver,
+                )
             else:
                 higher = lt
-                supported = _has_new_support(lt, l_attempts, l_questions_by_id, l_exposed, r_attempts)
-            if supported:
+                supported = _has_new_support(
+                    lt, l_attempts, l_questions_by_id, l_exposed, r_attempts,
+                    revisions=l_revs_list, schema_version=ver,
+                )
+            if has_rev_on_topic or supported:
                 lt["mastery"] = higher["mastery"]
             else:
                 conflicts.append(
@@ -281,12 +439,28 @@ def plan_merge(left, right):
 
     questions_by_id = {q["id"]: q for qz in merged_history + ([merged_quiz] if merged_quiz else []) for q in qz["questions"]}
     attempts_by_id = {a["id"]: a for a in merged_attempts}
-    exposed = collect_exposed(merged_attempts)
+    if is_1_3:
+        exposed = collect_exposure_map(merged_attempts, schema_version="1.3")
+    else:
+        exposed = collect_exposed(merged_attempts)
     merged_topics = []
     for tid in topic_order:
         t = topics_by_id[tid]
-        ev = recompute_topic_state(t, attempts_by_id, questions_by_id, exposed)
-        if ev["invalid_refs"] or MASTERY_RANK[t["mastery"]] > MASTERY_RANK[ev["max_supported_mastery"]]:
+        try:
+            ev = recompute_topic_state(
+                t,
+                attempts_by_id,
+                questions_by_id,
+                exposed,
+                revisions=merged_revisions if is_1_3 else None,
+                schema_version=ver,
+                allow_downgrade=bool(is_1_3 and topic_revised_ev.get(tid)),
+            )
+        except ValueError as exc:
+            conflicts.append(dict(code="revision_conflict", message=str(exc), left=None, right=None))
+            continue
+        disputed_in_ev = is_1_3 and any(aid in set(ev["disputed_attempt_ids"]) for aid in t.get("evidence_attempt_ids", []))
+        if ev["invalid_refs"] or disputed_in_ev or MASTERY_RANK[t["mastery"]] > MASTERY_RANK[ev["max_supported_mastery"]]:
             conflicts.append(
                 dict(
                     code="mastery_evidence_conflict",
@@ -306,6 +480,8 @@ def plan_merge(left, right):
     result["quiz"] = merged_quiz
     result["quiz_history"] = merged_history
     result["attempts"] = merged_attempts
+    if is_1_3 and ("grading_revisions" in l_doc or "grading_revisions" in r_doc or merged_revisions):
+        result["grading_revisions"] = merged_revisions
 
     for field in FREE_LIST_FIELDS:
         if field in l_doc or field in r_doc:

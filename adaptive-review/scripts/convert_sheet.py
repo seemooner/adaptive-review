@@ -62,7 +62,7 @@ def _extract_snapshot(s):
     return data, items, history
 
 
-def _build_attempts_for_history(items, history):
+def _build_attempts_for_history(items, history, *, schema_version="1.2"):
     out = []
     for h in history:
         receipt = h["receipt"]
@@ -89,6 +89,10 @@ def _build_attempts_for_history(items, history):
                 hint_level=0,
                 answer_revealed=False,
             )
+            if schema_version == "1.3":
+                a["eval_source"] = None
+                a["grading_status"] = "ungraded"
+                a["exposure_phase"] = "none"
             if receipt:
                 a["submitted_at"] = receipt["at"]
             out.append(a)
@@ -162,9 +166,13 @@ def _build_quiz_and_topics(data, items, s, existing_topics=None):
     return quiz, topics_out
 
 
-def convert(s, course, session):
+def convert(s, course, session, *, schema_version="1.2"):
+    check(schema_version in ("1.2", "1.3"), "不支持的档案版本")
     data, items, history = _extract_snapshot(s)
     d = load(Path(__file__).resolve().parents[1] / "assets/progress-template.json")
+    if schema_version == "1.3":
+        d["schema_version"] = "1.3"
+        d["grading_revisions"] = []
     m = d["meta"]
     m.update(
         course=course,
@@ -180,7 +188,7 @@ def convert(s, course, session):
         next_action="review" if s.get("receipt") else "resume",
         cursor_question_id=items[s["current"]]["id"],
         quiz=quiz,
-        attempts=_build_attempts_for_history(items, history),
+        attempts=_build_attempts_for_history(items, history, schema_version=schema_version),
     )
     return validate(d)
 
@@ -219,7 +227,9 @@ def plan_import_into_course(snapshot, existing_course_doc):
     incoming_quiz, new_topics = _build_quiz_and_topics(
         data, items, snapshot, existing_topics=base["topics"]
     )
-    incoming_attempts = _build_attempts_for_history(items, history)
+    incoming_attempts = _build_attempts_for_history(
+        items, history, schema_version=base["schema_version"]
+    )
 
     all_quizzes = {q["id"]: q for q in base["quiz_history"]}
     if base.get("quiz"):
@@ -412,9 +422,13 @@ def _parse_target_rate(target_str, total_points):
 
 
 def mobile_backup_to_progress(mobile_doc):
-    """Validate the short receipt before mapping it to a 1.2 progress archive."""
+    """Validate the short receipt (1.2 or 1.3) before mapping it to a progress archive."""
     validate_backup(mobile_doc)
+    is_1_3 = mobile_doc.get("format") == "adaptive-review-mobile-text-1.3"
     d = load(Path(__file__).resolve().parents[1] / "assets/progress-template.json")
+    if is_1_3:
+        d["schema_version"] = "1.3"
+        d["grading_revisions"] = []
     total_points = sum(q["points"] for q in mobile_doc["questions"])
     rate = _parse_target_rate(mobile_doc.get("target"), total_points)
     d["session_id"] = mobile_doc["session_id"]
@@ -474,6 +488,7 @@ def mobile_backup_to_progress(mobile_doc):
     d["quick_notes"] = list(mobile_doc.get("quick_notes") or [])
 
     attempts = []
+    has_graded_1_3 = False
     for h in mobile_doc.get("history") or []:
         sid = h["submission_id"]
         statuses = h.get("statuses") or {}
@@ -482,6 +497,9 @@ def mobile_backup_to_progress(mobile_doc):
         bases = h.get("grading_bases") or {}
         hints = h.get("hint_levels") or {}
         reveals = h.get("answer_revealed") or {}
+        eval_sources = h.get("eval_sources") or {}
+        grading_statuses = h.get("grading_statuses") or {}
+        exposure_phases = h.get("exposure_phases") or {}
         effective_status = {
             qid: statuses.get(qid, "submitted" if qid in scores else "pending")
             for qid in h["answers"]
@@ -493,6 +511,7 @@ def mobile_backup_to_progress(mobile_doc):
               f"第 {h['round']} 轮历史评分不完整")
         for qid, ans in h["answers"].items():
             st = effective_status[qid]
+            rev = reveals.get(qid, False)
             a = dict(
                 id=f"{sid}-{qid}",
                 question_id=qid,
@@ -500,18 +519,28 @@ def mobile_backup_to_progress(mobile_doc):
                 status=st,
                 original_answer=ans,
                 hint_level=hints.get(qid, 0),
-                answer_revealed=reveals.get(qid, False),
+                answer_revealed=rev,
                 submitted_at=h["submitted_at"],
             )
+            if is_1_3:
+                a["exposure_phase"] = exposure_phases.get(qid) or ("unknown" if rev else "none")
             if st in ("submitted", "retested"):
                 a["score"] = scores[qid]
                 a["max_score"] = max_scores[qid]
                 a["grading_basis"] = bases[qid]
+                if is_1_3:
+                    a["eval_source"] = eval_sources.get(qid) or "legacy_unknown"
+                    a["grading_status"] = grading_statuses.get(qid) or "provisional"
+                    has_graded_1_3 = True
+            elif is_1_3:
+                a["eval_source"] = None
+                a["grading_status"] = "ungraded"
             attempts.append(a)
 
     active_sid = mobile_doc.get("submission_id")
     for q in mobile_doc["questions"]:
         qid = q["id"]
+        rev = q.get("answer_revealed", False)
         if mobile_doc["state"] in ("draft", "paused"):
             a = dict(
                 id=f"draft-r{mobile_doc['round']}-{qid}",
@@ -520,8 +549,12 @@ def mobile_backup_to_progress(mobile_doc):
                 status="draft",
                 original_answer=q.get("answer", ""),
                 hint_level=q.get("hint_level", 0),
-                answer_revealed=q.get("answer_revealed", False),
+                answer_revealed=rev,
             )
+            if is_1_3:
+                a["eval_source"] = None
+                a["grading_status"] = "ungraded"
+                a["exposure_phase"] = q.get("exposure_phase") or ("unknown" if rev else "none")
         elif mobile_doc["state"] == "pending":
             a = dict(
                 id=f"{active_sid}-{qid}",
@@ -530,9 +563,13 @@ def mobile_backup_to_progress(mobile_doc):
                 status="pending",
                 original_answer=q.get("answer", ""),
                 hint_level=q.get("hint_level", 0),
-                answer_revealed=q.get("answer_revealed", False),
+                answer_revealed=rev,
                 submitted_at=mobile_doc["submitted_at"],
             )
+            if is_1_3:
+                a["eval_source"] = None
+                a["grading_status"] = "ungraded"
+                a["exposure_phase"] = q.get("exposure_phase") or ("unknown" if rev else "none")
         else:
             a = dict(
                 id=f"{active_sid}-{qid}",
@@ -541,18 +578,27 @@ def mobile_backup_to_progress(mobile_doc):
                 status=q["status"],
                 original_answer=q.get("answer", ""),
                 hint_level=q.get("hint_level", 0),
-                answer_revealed=q.get("answer_revealed", False),
+                answer_revealed=rev,
                 submitted_at=mobile_doc["submitted_at"],
                 score=q["score"],
                 max_score=q["max_score"],
                 grading_basis=q["grading_basis"],
             )
+            if is_1_3:
+                a["eval_source"] = q.get("eval_source") or "legacy_unknown"
+                a["grading_status"] = q.get("grading_status") or "provisional"
+                a["exposure_phase"] = q.get("exposure_phase") or ("unknown" if rev else "none")
+                has_graded_1_3 = True
             if q.get("error_types"):
                 a["error_types"] = list(q["error_types"])
             if q.get("feedback") is not None:
                 a["feedback"] = q["feedback"]
         attempts.append(a)
     d["attempts"] = attempts
+    if is_1_3 and has_graded_1_3:
+        d.setdefault("legacy_notes", []).append(
+            "来自短行回执 1.3 摘要，完整评分细则与修订链请以完整档案为准。"
+        )
     return validate(d)
 
 
@@ -585,9 +631,19 @@ def main():
         save(plan["merged"], args.output)
         return
 
-    if len(sys.argv) != 6 or sys.argv[5] != "--unassisted":
-        sys.exit("convert_sheet.py SNAPSHOT OUT COURSE SESSION --unassisted")
-    save(convert(_read_snapshot_file(sys.argv[1]), sys.argv[3], sys.argv[4]), sys.argv[2])
+    parser = argparse.ArgumentParser(description="Convert formal snapshot to Adaptive Review progress JSON")
+    parser.add_argument("snapshot")
+    parser.add_argument("output")
+    parser.add_argument("course")
+    parser.add_argument("session")
+    parser.add_argument("--unassisted", action="store_true")
+    parser.add_argument("--schema", choices=("1.2", "1.3"), default="1.2")
+    args = parser.parse_args()
+    check(args.unassisted, "导入正式网页卷须传 --unassisted 声明未受助且未泄题")
+    save(
+        convert(_read_snapshot_file(args.snapshot), args.course, args.session, schema_version=args.schema),
+        args.output,
+    )
 
 
 if __name__ == "__main__":

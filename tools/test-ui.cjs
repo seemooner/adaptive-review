@@ -100,6 +100,13 @@ const receipt={id:'a',at};
   const vp=vm.runInNewContext(js.slice(js.indexOf('function validateProgress('),js.indexOf('function validateSheet('))+';validateProgress');
   assert.throws(()=>vp({meta:{target_score_rate:0.8,completed_unit_ids:[]},quiz:'bad',quiz_history:[],attempts:[]}));
   assert.throws(()=>vp({meta:{target_score_rate:0.8,completed_unit_ids:[]},quiz:null,quiz_history:[null],attempts:[]}));
+  const q13={id:'q1',points:2};
+  const base13={schema_version:'1.3',meta:{target_score_rate:0.8,completed_unit_ids:[]},quiz:{questions:[q13]},quiz_history:[],attempts:[{id:'a1',question_id:'q1',round:1,score:2,max_score:2}],grading_revisions:[{revision_id:'r1',attempt_id:'a1',supersedes:null,score:2,max_score:2},{revision_id:'r2',attempt_id:'a1',supersedes:'r1',score:1,max_score:2}]};
+  vp(base13);
+  assert.throws(()=>vp({...base13,grading_revisions:[{revision_id:'r1',attempt_id:'missing',supersedes:null,score:1,max_score:2}]}));
+  assert.throws(()=>vp({...base13,grading_revisions:[{revision_id:'r1',attempt_id:'a1',supersedes:null,score:3,max_score:2}]}));
+  assert.throws(()=>vp({...base13,grading_revisions:[{revision_id:'r1',attempt_id:'a1',supersedes:null,score:1,max_score:2},{revision_id:'r1',attempt_id:'a1',supersedes:'r1',score:2,max_score:2}]}));
+  assert.throws(()=>vp({...base13,grading_revisions:'bad'}));
 }
 
 // 6. privacy reminder helper (position-only, no PII echo)

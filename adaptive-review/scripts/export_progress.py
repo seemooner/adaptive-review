@@ -51,6 +51,9 @@ def scan_privacy_and_leaks(data):
     for i, c in enumerate(data.get("corrections") or []):
         findings.extend(_scan_text(f"corrections[{i}].reason", c.get("reason"), check_leak=has_unlocked))
         findings.extend(_scan_text(f"corrections[{i}].impact", c.get("impact"), check_leak=has_unlocked))
+
+    for i, r in enumerate(data.get("grading_revisions") or []):
+        findings.extend(_scan_text(f"grading_revisions[{i}].reason", r.get("reason"), check_leak=has_unlocked))
     return findings
 
 

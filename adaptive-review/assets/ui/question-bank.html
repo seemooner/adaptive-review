@@ -62,8 +62,10 @@ function validateProgress(d){
    }
  }
  let total=0;
+ const attIds=new Set();
  for(const a of d.attempts){
    if(!plain(a))throw Error();
+   if(typeof a.id==='string')attIds.add(a.id);
    const id=JSON.stringify([a.question_id,a.round]);
    if(!points.has(a.question_id)||!Number.isSafeInteger(a.round)||a.round<1||seen.has(id))throw Error();
    seen.add(id);
@@ -72,6 +74,17 @@ function validateProgress(d){
    if(!Number.isFinite(a.score)||a.score<0||a.max_score==null||a.score>a.max_score)throw Error();
    total+=a.max_score;
    if(!Number.isFinite(total))throw Error();
+ }
+ if(d.schema_version==='1.3'&&d.grading_revisions!=null){
+   if(!Array.isArray(d.grading_revisions))throw Error();
+   const revIds=new Set();
+   for(const r of d.grading_revisions){
+     if(!plain(r)||typeof r.revision_id!=='string'||!r.revision_id||revIds.has(r.revision_id)||
+        typeof r.attempt_id!=='string'||!attIds.has(r.attempt_id)||
+        !(r.supersedes===null||(typeof r.supersedes==='string'&&r.supersedes.length>0))||
+        !Number.isFinite(r.score)||r.score<0||!Number.isFinite(r.max_score)||r.score>r.max_score)throw Error();
+     revIds.add(r.revision_id);
+   }
  }
 }
 function validateSheet(d){
@@ -211,14 +224,44 @@ function stats(hist){let seen=new Set(),first=[],again=[];for(let x of hist){(se
  let ratio=g=>g.length?g.filter(x=>x.ok).length+'/'+g.length:'—';return '首次答对 '+ratio(first)+' · 重做答对 '+ratio(again)}
 function dashboard(){
  let h=el('section','',$('main'));$('bar').hidden=true;
- if(!feed){el('h2','查看本地学习记录',h);el('p','导入 1.2 课程进度或练习题库备份。数据仅在本页读取。',h);return}
+ if(!feed){el('h2','查看本地学习记录',h);el('p','导入 1.2 / 1.3 课程进度或练习题库备份。数据仅在本页读取。',h);return}
  if(feed.format==='adaptive-ui-1.2'){el('h2',feed.data.title,h);el('p',stats(feed.history),h);return}
- let a=feed.attempts.filter(x=>['submitted','retested'].includes(x.status)&&!x.invalidated&&Number.isFinite(x.score)&&Number.isFinite(x.max_score)&&x.max_score>=0),seen=x=>feed.attempts.some(y=>y.question_id===x.question_id&&y.round<=x.round&&y.answer_revealed);
+ const is13=feed.schema_version==='1.3';
+ const activeRev=new Map();
+ if(is13&&Array.isArray(feed.grading_revisions)){
+   const byAtt=new Map();
+   for(const r of feed.grading_revisions){
+     if(!byAtt.has(r.attempt_id))byAtt.set(r.attempt_id,[]);
+     byAtt.get(r.attempt_id).push(r);
+   }
+   for(const [aid,list] of byAtt.entries()){
+     const parents=new Set(list.filter(r=>r.supersedes!=null).map(r=>r.supersedes));
+     const heads=list.filter(r=>!parents.has(r.revision_id));
+     if(heads.length===1)activeRev.set(aid,heads[0]);
+   }
+ }
+ const eff=x=>{const r=activeRev.get(x.id);return r?{...x,score:r.score,max_score:r.max_score,eval_source:r.eval_source,grading_status:r.grading_status}:x};
+ const effList=feed.attempts.map(eff);
+ const preOrUnk=new Map(),postSub=new Map();
+ for(const y of effList){
+   const ph=is13?y.exposure_phase:undefined;
+   if(ph==='pre_submit'||ph==='unknown'||(ph==null&&y.answer_revealed)){
+     if(!preOrUnk.has(y.question_id)||y.round<preOrUnk.get(y.question_id))preOrUnk.set(y.question_id,y.round);
+   }else if(ph==='post_submit'){
+     if(!postSub.has(y.question_id)||y.round<postSub.get(y.question_id))postSub.set(y.question_id,y.round);
+   }
+ }
+ const seen=x=>(preOrUnk.has(x.question_id)&&preOrUnk.get(x.question_id)<=x.round)||(postSub.has(x.question_id)&&postSub.get(x.question_id)<x.round);
+ const graded=effList.filter(x=>['submitted','retested'].includes(x.status)&&!x.invalidated&&Number.isFinite(x.score)&&Number.isFinite(x.max_score)&&x.max_score>=0);
+ const provCount=is13?graded.filter(x=>x.grading_status==='provisional').length:0;
+ const dispCount=is13?graded.filter(x=>x.grading_status==='disputed').length:0;
+ const a=graded.filter(x=>!is13||!['disputed','superseded','provisional'].includes(x.grading_status));
  el('h2',feed.meta.course,h);
  let rate=feed.meta.target_score_rate;
  el('p',(feed.meta.strategy==='sprint'?'突击':'长期')+' · 目标 '+(rate==null?'未设':Math.round(rate*100)+'%')+' · 完成 '+(feed.meta.completed_unit_ids||[]).length+' 单元',h);
  for(let [k,g] of [['独立',a.filter(x=>!x.hint_level&&!seen(x))],['提示',a.filter(x=>x.hint_level&&!seen(x))],['已看',a.filter(seen)],['其中复测',a.filter(x=>x.round>1||x.status==='retested')]]){
  let sum=n=>g.reduce((t,x)=>t+x[n],0);el('p',k+'　'+(sum('max_score')?sum('score')+' / '+sum('max_score')+' 分':'暂无证据'),h)}
+ if(is13&&(provCount||dispCount))el('p','待核暂评 '+provCount+' 条 · 争议 '+dispCount+' 条',h);
  let names={untested:'未测',weak:'薄弱',developing:'巩固中',proficient:'基本掌握',mastered:'长期掌握'};
  for(let [k,n] of Object.entries(names))el('div',n+'　'+feed.topics.filter(t=>t.mastery===k).length,h);
  el('p','到期复习：'+(feed.topics.filter(t=>Date.parse(t.next_review_at)<=Date.now()).map(t=>t.name).join('、')||'暂无'),h);
@@ -235,7 +278,7 @@ function applyImportedJson(text){
    if(d.format==='adaptive-ui-1.2'&&d.data?.kind==='question-bank'&&typeof d.data.title==='string'){
      validateBank(d,d.data.items);
    }else{
-     if(has(d,'format')||d.schema_version!=='1.2'||!obj(d.meta)||typeof d.meta.course!=='string'||
+     if(has(d,'format')||!['1.2','1.3'].includes(d.schema_version)||!obj(d.meta)||typeof d.meta.course!=='string'||
         !Array.isArray(d.quiz_history)||!Array.isArray(d.attempts)||!d.attempts.every(obj)||
         !Array.isArray(d.topics)||!d.topics.every(obj)||!Array.isArray(d.unfinished_tasks)||
         !d.unfinished_tasks.every(x=>typeof x==='string'))throw Error();
@@ -255,7 +298,7 @@ if(!dash){
  let optBtn=btn($('files'),localOn?'关闭本机暂存':'开启本机暂存',()=>{const st=getStore();if(localOn){localOn=false;if(st)try{st.removeItem(optKey);st.removeItem(storeKey)}catch{}optBtn.textContent='开启本机暂存';show('已关闭本机暂存，当前仅保留在本页内存。');return}if(!st){show('本机暂存不可用，请改用“下载完整备份”或“复制备份”。');return}try{st.setItem(optKey,'1');st.setItem(storeKey,snapshot());localOn=true;optBtn.textContent='关闭本机暂存';show('已开启本机暂存（按课程与版本隔离，仅本机保存）。')}catch{localOn=false;try{st.removeItem(optKey)}catch{}show('本机暂存写入失败，请改用“下载完整备份”或“复制备份”。')}});
  btn($('files'),'清除本机暂存',()=>{const st=getStore();localOn=false;if(st)try{st.removeItem(storeKey);st.removeItem(optKey)}catch{}optBtn.textContent='开启本机暂存';show('已清除本页本机暂存。')})}
 btn($('files'),dash?'读取记录':'恢复备份',()=>$('file').click());
-btn($('files'),dash?'粘贴读取':'粘贴恢复',()=>openModal({title:dash?'粘贴记录 JSON':'粘贴备份 JSON',body:dash?'粘贴 1.2 课程进度或题库备份 JSON，仅在本页读取。':'粘贴本页面的 adaptive-ui-1.2 备份 JSON。',confirmText:dash?'读取':'解析恢复',cancelText:'取消',inputPlaceholder:'在此粘贴 JSON 内容…',onConfirm:raw=>applyImportedJson(raw)}));
+btn($('files'),dash?'粘贴读取':'粘贴恢复',()=>openModal({title:dash?'粘贴记录 JSON':'粘贴备份 JSON',body:dash?'粘贴 1.2 / 1.3 课程进度或题库备份 JSON，仅在本页读取。':'粘贴本页面的 adaptive-ui-1.2 备份 JSON。',confirmText:dash?'读取':'解析恢复',cancelText:'取消',inputPlaceholder:'在此粘贴 JSON 内容…',onConfirm:raw=>applyImportedJson(raw)}));
 $('file').onchange=async e=>{let file=e.target.files[0];e.target.value='';if(!file)return;
  try{if(file.size>16777216)throw Error();applyImportedJson(await file.text())}catch{show('文件不匹配或记录不完整，请核对版本和题组。')}};
 render();
