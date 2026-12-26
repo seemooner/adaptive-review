@@ -227,6 +227,145 @@ class InteropTests(unittest.TestCase):
             self.assertIsNone(p["merged"])
             self.assertEqual([c["code"] for c in p["conflicts"]], ["mastery_conflict"])
 
+    def test_higher_mastery_requires_new_qualifying_evidence(self):
+        base = sample()
+        quiz = base["quiz"]
+        for qid in ("q2", "q3"):
+            quiz["questions"].append(dict(quiz["questions"][0], id=qid))
+            quiz["question_order"].append(qid)
+        first = base["attempts"][0]
+        first.update(status="submitted", score=1, max_score=1, grading_basis="simulated_rubric",
+                     submitted_at="2026-10-01T01:00:00Z")
+        topic = base["topics"][0]
+        topic.update(mastery="developing", evidence_attempt_ids=["a"])
+
+        def assert_conflict(higher):
+            before = deepcopy((base, higher))
+            for left, right in ((base, higher), (higher, base)):
+                plan = mp.plan_merge(left, right)
+                self.assertIsNone(plan["merged"])
+                self.assertIn("mastery_conflict", {c["code"] for c in plan["conflicts"]})
+            self.assertEqual((base, higher), before)
+
+        for change in (dict(score=0), dict(hint_level=1), dict(original_answer="  "),
+                       dict(hint_level=4, answer_revealed=True)):
+            with self.subTest(change=change):
+                higher = deepcopy(base)
+                higher["attempts"].append(dict(first, id="b", question_id="q2", **change))
+                higher["topics"][0].update(mastery="proficient", evidence_attempt_ids=["a", "b"])
+                assert_conflict(higher)
+
+        # An old qualifying pair is shared. A new ordinary success cannot resolve
+        # the disagreement about whether the old pair still warrants mastery.
+        base["attempts"].append(dict(first, id="b", question_id="q2", delayed_variant=True,
+                                     submitted_at="2026-10-02T01:00:00Z"))
+        topic.update(mastery="proficient", evidence_attempt_ids=["a", "b"])
+        higher = deepcopy(base)
+        higher["attempts"].append(dict(first, id="c", question_id="q3",
+                                       submitted_at="2026-10-03T01:00:00Z"))
+        higher["topics"][0].update(mastery="mastered", evidence_attempt_ids=["a", "b", "c"])
+        assert_conflict(higher)
+        higher["attempts"][-1]["delayed_variant"] = True
+        for left, right in ((base, higher), (higher, base)):
+            self.assertEqual(mp.merge(left, right)["topics"][0]["mastery"], "mastered")
+
+    def test_new_independent_success_can_resolve_proficiency_in_either_order(self):
+        left = sample()
+        left["attempts"] = []
+        right = deepcopy(left)
+        right["attempts"] = [dict(sample()["attempts"][0], status="submitted", score=1,
+                                  max_score=1, grading_basis="official_rubric",
+                                  submitted_at="2026-10-01T01:00:00Z")]
+        right["topics"][0].update(mastery="proficient", evidence_attempt_ids=["a"])
+        for a, b in ((left, right), (right, left)):
+            merged = mp.merge(a, b)
+            self.assertEqual(merged, right)
+            self.assertEqual(mp.merge(merged, right), merged)
+
+    def test_merge_cannot_promote_from_pending_or_invalidated_attempt(self):
+        left = sample()
+        left["attempts"] = []
+        for change in (dict(status="pending"), dict(status="submitted", score=0, max_score=1,
+                       grading_basis="simulated_rubric", invalidated=True)):
+            right = sample()
+            right["topics"][0]["mastery"] = "developing"
+            right["attempts"][0].update(submitted_at="2026-10-01T01:00:00Z", **change)
+            for a, b in ((left, right), (right, left)):
+                plan = mp.plan_merge(a, b)
+                self.assertIsNone(plan["merged"])
+                self.assertEqual(plan["conflicts"][0]["code"], "mastery_conflict")
+
+    def test_replay_preserves_course_cursor_and_grading_rules(self):
+        snap = _formal_snapshot()
+        base = cs.convert(snap, "course", "s")
+        base["cursor_question_id"] = None
+        self.assertEqual(cs.import_into_course(snap, base), base)
+        self.assertEqual(mp.merge(base, base), base)
+        for field, value in (("rules", "不同的规则"), ("target", 3)):
+            other = deepcopy(snap)
+            other["data"][field] = value
+            plan = cs.plan_import_into_course(other, base)
+            self.assertIsNone(plan["merged"])
+            self.assertEqual(plan["conflicts"][0]["code"], "quiz_conflict")
+
+    def test_merge_conflicting_scoring_metadata(self):
+        left = sample()
+        left["quiz"].update(rubric_version="r1", public_rules="A", target_points=1)
+        for field, value in (("rubric_version", "r2"), ("public_rules", "B"), ("target_points", 0)):
+            right = deepcopy(left)
+            right["quiz"][field] = value
+            for a, b in ((left, right), (right, left)):
+                plan = mp.plan_merge(a, b)
+                self.assertIsNone(plan["merged"])
+                self.assertEqual(plan["conflicts"][0]["code"], "quiz_conflict")
+
+    def test_mobile_bridge_rejects_unknown_format_without_changing_input(self):
+        doc = mobile_demo_graded()
+        doc["format"] = "adaptive-review-mobile-text-1.3"
+        before = deepcopy(doc)
+        with self.assertRaises(ValueError):
+            cs.mobile_backup_to_progress(doc)
+        self.assertEqual(doc, before)
+
+    def test_legacy_quiz_keeps_known_scoring_metadata_in_either_order(self):
+        legacy = sample()
+        recent = deepcopy(legacy)
+        recent["quiz"].update(rubric_version="r1", public_rules="A", target_points=1)
+        for a, b in ((legacy, recent), (recent, legacy)):
+            self.assertEqual(mp.merge(a, b), recent)
+
+    def test_replayed_snapshot_preserves_later_cursor_and_graded_attempt(self):
+        snap = _formal_snapshot()
+        snap["data"]["items"].append(dict(snap["data"]["items"][0], id="second"))
+        snap["order"].append(1)
+        base = cs.convert(snap, "course", "s")
+        base["quiz"]["state"] = "graded"
+        for a in base["attempts"]:
+            a.update(status="submitted", score=0, max_score=5, grading_basis="official_rubric")
+        base["cursor_question_id"] = "second"
+        base["next_action"] = "pause"
+        self.assertEqual(cs.import_into_course(snap, base), base)
+
+    def test_reusing_earlier_receipt_with_new_round_is_rejected(self):
+        snap = _formal_snapshot()
+        base = cs.convert(snap, "course", "s")
+        snap["round"] = 2
+        snap["history"].append(dict(snap["history"][0], round=2))
+        with self.assertRaisesRegex(ValueError, "回执"):
+            cs.plan_import_into_course(snap, base)
+
+    def test_mobile_bridge_rejects_partial_history_without_guessing_score(self):
+        for field in ("grading_bases", "scores", "max_scores"):
+            with self.subTest(field=field):
+                doc = mobile_demo_graded()
+                del doc["history"][0][field]["Q1"]
+                with self.assertRaises(ValueError):
+                    cs.mobile_backup_to_progress(doc)
+        doc = mobile_demo_graded()
+        doc["history"][0]["statuses"]["Q1"] = "pending"
+        with self.assertRaises(ValueError):
+            cs.mobile_backup_to_progress(doc)
+
     def test_merge_fast_forward_new_delayed_variant_updates_stats_idempotently(self):
         left = sample()
         quiz = left["quiz"]

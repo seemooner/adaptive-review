@@ -501,6 +501,16 @@ class MobileBackupTests(unittest.TestCase):
         # Richer current must reject stripped legacy incoming (state dropped from archived -> inferred graded)
         assert_blocked("state_conflict", legacy, cur=base)
 
+    def test_history_maps_cannot_discard_unknown_question_data(self):
+        for field in ("statuses", "scores", "max_scores", "hint_levels", "answer_revealed", "grading_bases"):
+            for bad in (["Q1"], {"unknown": 1}):
+                with self.subTest(field=field, bad=bad):
+                    doc = demo_graded_round2()
+                    doc["history"][0][field] = bad
+                    before = copy.deepcopy(doc)
+                    self.assertBackupError("invalid_format", mb.dump_backup, doc)
+                    self.assertEqual(doc, before)
+
     def test_short_card_plain_text_no_table_no_answers(self):
         card = mb.format_short_card(demo_draft())
         self.assertIn("保存范围：chat_only", card)

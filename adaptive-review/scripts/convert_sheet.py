@@ -4,6 +4,7 @@ import json
 import sys
 from copy import deepcopy
 from pathlib import Path
+from mobile_backup import validate_backup
 from validate_progress import check, ensure_utf8_stdio, load, pairs, run, save, validate
 
 ALLOWED_FORMAL_ITEM_KEYS = frozenset("id text chapter points options multi topic_ids".split())
@@ -34,7 +35,20 @@ def _extract_snapshot(s):
         "正式卷字段不符，检查答案键",
     )
     check(s.get("state") == ("pending" if s.get("receipt") else "draft"), "页面状态不一致")
-    history = list(s.get("history") or [])
+    check(type(s.get("round")) is int and s["round"] >= 1, "轮次无效")
+    check(isinstance(s.get("answers"), dict), "作答格式无效")
+    check(isinstance(s.get("history", []), list), "历史格式无效")
+    history = list(s.get("history", []))
+    receipts = set()
+    for number, entry in enumerate(history, 1):
+        check(isinstance(entry, dict) and type(entry.get("round")) is int
+              and entry["round"] == number, "轮次不连续")
+        check(isinstance(entry.get("answers"), dict), "历史作答格式无效")
+        receipt = entry.get("receipt")
+        check(isinstance(receipt, dict) and isinstance(receipt.get("id"), str)
+              and receipt["id"].strip() and isinstance(receipt.get("at"), str), "历史回执无效")
+        check(receipt["id"] not in receipts, "历史回执重复")
+        receipts.add(receipt["id"])
     if s.get("receipt"):
         check(
             history
@@ -44,7 +58,7 @@ def _extract_snapshot(s):
         )
     else:
         history.append(dict(answers=s["answers"], round=s["round"], receipt=None))
-    check([x["round"] for x in history] == list(range(1, s["round"] + 1)), "轮次不连续")
+    check(len(history) == s["round"], "轮次不连续")
     return data, items, history
 
 
@@ -217,11 +231,16 @@ def plan_import_into_course(snapshot, existing_course_doc):
             existing_quiz["revision"] != incoming_quiz["revision"]
             or existing_quiz["question_order"] != incoming_quiz["question_order"]
             or existing_quiz["questions"] != incoming_quiz["questions"]
+            or existing_quiz["feedback_mode"] != incoming_quiz["feedback_mode"]
+            or any(
+                k in existing_quiz and existing_quiz[k] != incoming_quiz[k]
+                for k in ("public_rules", "target_points")
+            )
         ):
             conflicts.append(
                 dict(
                     code="quiz_conflict",
-                    message=f"同题组 {incoming_quiz['id']} 修订或题目不一致",
+                    message=f"同题组 {incoming_quiz['id']} 修订、题目或评分规则不一致",
                     existing=dict(revision=existing_quiz["revision"], question_order=existing_quiz["question_order"]),
                     incoming=dict(revision=incoming_quiz["revision"], question_order=incoming_quiz["question_order"]),
                 )
@@ -354,10 +373,10 @@ def plan_import_into_course(snapshot, existing_course_doc):
     if new_attempts:
         base["attempts"].extend(new_attempts)
         added["attempts"] = [a["id"] for a in new_attempts]
-    if base.get("quiz") and base["quiz"]["id"] == incoming_quiz["id"]:
+    # A replay must not move a learner away from their current question.
+    if (new_attempts or existing_quiz is None) and base.get("quiz") and base["quiz"]["id"] == incoming_quiz["id"]:
         base["cursor_question_id"] = items[snapshot["current"]]["id"]
-        if new_attempts or existing_quiz is None:
-            base["next_action"] = "review" if snapshot.get("receipt") else "resume"
+        base["next_action"] = "review" if snapshot.get("receipt") else "resume"
 
     validated = validate(base)
     return {"added": added, "duplicates": duplicates, "conflicts": [], "merged": validated}
@@ -393,7 +412,8 @@ def _parse_target_rate(target_str, total_points):
 
 
 def mobile_backup_to_progress(mobile_doc):
-    """Convert a validated mobile_backup.py dict into a validated 1.2 progress archive."""
+    """Validate the short receipt before mapping it to a 1.2 progress archive."""
+    validate_backup(mobile_doc)
     d = load(Path(__file__).resolve().parents[1] / "assets/progress-template.json")
     total_points = sum(q["points"] for q in mobile_doc["questions"])
     rate = _parse_target_rate(mobile_doc.get("target"), total_points)
@@ -462,8 +482,17 @@ def mobile_backup_to_progress(mobile_doc):
         bases = h.get("grading_bases") or {}
         hints = h.get("hint_levels") or {}
         reveals = h.get("answer_revealed") or {}
+        effective_status = {
+            qid: statuses.get(qid, "submitted" if qid in scores else "pending")
+            for qid in h["answers"]
+        }
+        graded = {qid for qid, status in effective_status.items() if status in ("submitted", "retested")}
+        check(graded == scores.keys() == max_scores.keys() == bases.keys(),
+              f"第 {h['round']} 轮历史评分与状态不一致")
+        check(h.get("state") not in ("graded", "archived") or graded == h["answers"].keys(),
+              f"第 {h['round']} 轮历史评分不完整")
         for qid, ans in h["answers"].items():
-            st = statuses.get(qid, "submitted" if qid in scores else "pending")
+            st = effective_status[qid]
             a = dict(
                 id=f"{sid}-{qid}",
                 question_id=qid,

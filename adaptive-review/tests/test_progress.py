@@ -23,6 +23,16 @@ class Tests(unittest.TestCase):
     def test_template(self):
         V.check_schema(SCHEMA)
         validate(self.d)
+    def test_future_grading_fields_are_not_accepted_by_12(self):
+        for name,value in (("grading_status","verified"), ("eval_source","human_verified"),
+                           ("exposure_phase","post_submit")):
+            with self.subTest(field=name):
+                future = deepcopy(self.d)
+                future["attempts"][0][name] = value
+                self.assertRaises(ValueError, validate, future)
+        self.assertRaises(ValueError, validate, dict(self.d, schema_version="1.3"))
+        self.assertRaises(ValueError, validate, dict(self.d, grading_revisions=[]))
+
     def test_version(self):
         self.d['schema_version']='999';self.reject()
     def test_answer(self):

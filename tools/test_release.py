@@ -165,9 +165,10 @@ class ReleaseToolTests(unittest.TestCase):
                 release.package_release(repo, "v1.2.3", sha, out)
 
     def test_check_remote_responses(self):
-        with mock.patch.dict("os.environ", {}, clear=True):
-            with self.assertRaisesRegex(release.ReleaseError, "Missing GH_TOKEN"):
-                release.check_remote_release("seemooner/adaptive-review", "v1.2.3", token="")
+        # An explicit empty token bypasses environment lookup. Clearing all of
+        # os.environ loses empty Git config values on Windows for later tests.
+        with self.assertRaisesRegex(release.ReleaseError, "Missing GH_TOKEN"):
+            release.check_remote_release("seemooner/adaptive-review", "v1.2.3", token="")
 
         not_found = urllib.error.HTTPError("https://api.github.com", 404, "Not Found", {}, io.BytesIO())
         with mock.patch("urllib.request.urlopen", side_effect=not_found):
