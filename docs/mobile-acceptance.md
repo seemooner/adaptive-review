@@ -84,13 +84,23 @@
 - Android 16 / Chrome 157 直接打开 `file://` URL 会返回 `ERR_ACCESS_DENIED`；请通过系统文件管理器以 `content://` URI 打开下载到本地的 HTML。在 `content://` 源下若剪贴板写入受限，页面会优雅降级为手动复制文本框（提示「请手动复制下方内容。」）。
 - 核对 Stage 05 防丢与隐私项：默认未勾选本机暂存时刷新不自动落盘；手动开启“本机暂存”并刷新后可恢复当前课程草稿；点击“清除本机暂存”后草稿清除且互不影响其他课程；导出备份前展示的纯位置隐私提示清晰可读且不包含额外个人数据。
 
+## D. Gemini 任务模式云电脑 + 内置 HTML 预览
+
+在 Gemini 任务（Task）模式中新建测试对话（可关联新建的合成笔记本，勿使用个人正式课程）：
+
+1. 上传完整版 ZIP（或使用笔记本来源中的合成资料），确认云电脑能解压并运行 `python adaptive-review/scripts/render_ui.py` 生成单文件 `quiz-group.html` / `answer-sheet.html` / `flashcards.html`。
+2. 在内置预览 / Canvas 中打开生成的 HTML，核对：单题问答留在纯文本，整组测验/闪卡/看板默认走 HTML；点击「确认交卷」弹出页内自定义 Modal（不依赖原生 `confirm`），确认前不锁定，确认后锁定并显示「复制交卷回执」。
+3. 点击「复制交卷回执」（走 `execCommand('copy')` 或底部只读文本框兜底），将生成的 `adaptive-review-mobile-text-1.2` 短行文本粘贴回对话；让云电脑调用 `scripts/mobile_backup.py` 解析校验、重复提交去重并按采分点批改。
+4. 点击「粘贴恢复」（或看板「粘贴读取」）粘贴 `adaptive-ui-1.2` JSON，确认无需 `<input type="file">` 即可通过页内 Modal 恢复状态。如实记录 `Blob + a.download` 在当前预览内是否无响应（预期提示改用复制按钮）。
+
 ## 验收记录模板
 
-| 环境 | A1–A4 | B 资料 | C 真机 | 备注 |
-| --- | --- | --- | --- | --- |
-| ChatGPT Android（完整/轻量） | 待实测 | 待实测 | 待实测 | |
-| Gemini Android（无代码） | 待实测 | 待实测 | 待实测 | |
-| Gemini + NotebookLM（无代码） | 待实测 | 待实测 | 不适用 | 仅在关联可用时测试 |
+| 环境 | A1–A4 | B 资料 | C 真机 | D Task 预览 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| ChatGPT Android（完整/轻量） | 待实测 | 待实测 | 待实测 | 不适用 | |
+| Gemini Android（无代码） | 待实测 | 待实测 | 待实测 | 不适用 | |
+| Gemini + NotebookLM（无代码） | 待实测 | 待实测 | 不适用 | 不适用 | 仅在关联可用时测试 |
+| Gemini 任务模式（云电脑 + 内置预览） | 待实测 | 待实测 | 待实测 | 待实测 | 需验证 Modal、`execCommand` 复制与 `mobile_backup.py` 回执解析 |
 
 填写「通过 / 失败（附步骤）/ 不支持 / 未运行」，不能以 README 截图、CI 绿灯或一次模型模拟替代真实客户端证据。
 

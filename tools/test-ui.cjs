@@ -112,3 +112,46 @@ const receipt={id:'a',at};
   assert.deepEqual(Array.from(hits),['第 1 题']);
   assert.ok(!hits.join(',').includes(pii));
 }
+
+// 7. no native confirm/alert dialogs across generated pages
+for(const name of ['quiz-group','answer-sheet','question-bank','flashcards','dashboard']){
+  const html=fs.readFileSync(`adaptive-review/assets/ui/${name}.html`,'utf8');
+  const js=html.split('<script>').pop().split('</script>')[0];
+  assert.ok(!/\b(?:window\.)?(?:confirm|alert)\s*\(/.test(js),`${name} must not call native confirm/alert`);
+}
+
+// 8. mobileText() serializer contract for quiz-group & answer-sheet
+{
+  const loadMobile=name=>{
+    const html=fs.readFileSync(`adaptive-review/assets/ui/${name}.html`,'utf8');
+    const js=html.split('<script>').pop().split('</script>')[0];
+    const helper=js.slice(js.indexOf('function encField('),js.indexOf('// end helpers'));
+    const dataDecl=js.match(/const DATA=.*;/)[0];
+    return stateObj=>vm.runInNewContext(
+      dataDecl+
+      `const items=DATA.items,kind=DATA.kind,key=i=>'q'+i,s=${JSON.stringify(stateObj)},ans=i=>s.answers[key(i)];`+
+      helper+';mobileText()'
+    );
+  };
+  const qg=loadMobile('quiz-group');
+  const draftTxt=qg({round:1,current:0,state:'draft',receipt:null,answers:{q0:['B'],q1:['A','C']},history:[]});
+  assert.ok(draftTxt.startsWith('=== ADAPTIVE-REVIEW-BACKUP ===\n'));
+  assert.ok(draftTxt.includes('format: adaptive-review-mobile-text-1.2\n'));
+  assert.ok(draftTxt.includes('state: draft\n'));
+  assert.ok(!draftTxt.includes('submission_id:'));
+  assert.ok(draftTxt.includes('answer: A,C\n'));
+  assert.ok(draftTxt.trimEnd().endsWith('=== END-PART 1/1 ==='));
+
+  const r1Receipt={id:'rec-1',at:'2026-12-26T02:00:00Z'};
+  const pendingTxt=qg({round:1,current:0,state:'pending',receipt:r1Receipt,answers:{q0:['B'],q1:['A','C']},history:[{round:1,receipt:r1Receipt,answers:{q0:['B'],q1:['A','C']}}]});
+  assert.ok(pendingTxt.includes('state: pending\n'));
+  assert.ok(pendingTxt.includes('submission_id: rec-1\n'));
+  assert.ok(!pendingTxt.includes('[HISTORY round=1 ')); // current round must not duplicate into history
+
+  const as=loadMobile('answer-sheet');
+  const multiAns='R = h²S\n0.30 × 12 = 3.6 kg\n\n|核对行';
+  const r2Txt=as({round:2,current:0,state:'draft',receipt:null,answers:{q0:'新答'},history:[{round:1,receipt:r1Receipt,answers:{q0:multiAns}}]});
+  assert.ok(r2Txt.includes('round: 2\n'));
+  assert.ok(r2Txt.includes('[HISTORY round=1 submission_id=rec-1 submitted_at=2026-12-26T02:00:00Z]'));
+  assert.ok(r2Txt.includes('  | R = h²S\n  | 0.30 × 12 = 3.6 kg\n  |\n  | |核对行'));
+}

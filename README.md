@@ -28,7 +28,7 @@ Adaptive Review is a modular, platform-aware study and exam-preparation skill wi
 
 - Codex 用户可将完整版目录复制到项目的 `.agents/skills/adaptive-review/`，确认该目录下直接包含 SKILL.md，再打开新会话调用 `$adaptive-review`。
 - ChatGPT 用户可新建项目，在项目设置中粘贴 [MOBILE.txt](adaptive-review/MOBILE.txt) 作为轻量指令。要用完整规则，请把 SKILL.md 与 references 下的文档加入项目来源，并在指令中指定先读 SKILL.md、再按模块编号检索。仅在支持代码执行时使用脚本。
-- Gemini 手机端请打开对应的 NotebookLM 笔记本或在 Gemini 的添加来源菜单选择该笔记本，附上无代码版 SKILL.md 并要求按其规则复习。若账号没有关联入口，直接附上可分享的课件和规则文件。MOBILE.txt 只提供简短提示，Gemini 版包含详细的评分、资料索引与恢复规则。
+- Gemini 手机端有两种用法：普通聊天/NotebookLM 场景（无代码）直接附上无代码版 [gemini-mobile/SKILL.md](gemini-mobile/SKILL.md)；若使用 **Gemini 任务（Task）模式云电脑 + 内置 HTML 预览**，建议上传完整版 ZIP，让云电脑按需运行 `scripts/render_ui.py` 与 `scripts/mobile_backup.py` 渲染交互 HTML 并核对交卷回执（单题问答与极短速记仍保持纯文本）。若账号没有 NotebookLM 关联入口，直接附上可分享的课件和规则文件。MOBILE.txt 只提供简短提示，Gemini 版包含详细的评分、资料索引与恢复规则。
 
 ### 一次示例对话
 

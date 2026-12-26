@@ -1,5 +1,6 @@
 """Tests for Stage 03 archive interoperability, split-brain merge, and Stage 02 bridge."""
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -189,6 +190,80 @@ class InteropTests(unittest.TestCase):
             msum = json.loads(proc_merge.stdout)
             self.assertEqual(msum["conflicts"], [])
             self.assertTrue(msum["duplicates"])
+
+    @unittest.skipUnless(shutil.which("node"), "node is required to execute generated UI serializer")
+    def test_ui_mobile_text_receipt_interop(self):
+        script = r"""
+const fs=require('node:fs'),vm=require('node:vm');
+const [pageName, stateJson] = process.argv.slice(1);
+const html=fs.readFileSync(pageName,'utf8');
+const js=html.split('<script>').pop().split('</script>')[0];
+const helper=js.slice(js.indexOf('function encField('),js.indexOf('// end helpers'));
+const dataDecl=js.match(/const DATA=.*;/)[0];
+const out=vm.runInNewContext(
+  dataDecl+
+  `const items=DATA.items,kind=DATA.kind,key=i=>'q'+i,s=${stateJson},ans=i=>s.answers[key(i)];`+
+  helper+';mobileText()'
+);
+process.stdout.write(out);
+"""
+        def export_text(name: str, state: dict) -> str:
+            page = ROOT / "assets" / "ui" / f"{name}.html"
+            proc = subprocess.run(
+                ["node", "-e", script, str(page), json.dumps(state, ensure_ascii=False)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            return proc.stdout
+
+        # 1. quiz-group draft -> pending round 1 -> round 2 with history -> tamper rejected
+        draft_txt = export_text("quiz-group", {
+            "round": 1, "current": 0, "state": "draft", "receipt": None,
+            "answers": {"q0": ["B"], "q1": ["A", "C"]}, "history": [],
+        })
+        draft_doc = mb.restore_backup([draft_txt])
+        self.assertEqual(draft_doc["state"], "draft")
+        self.assertIsNone(draft_doc.get("submission_id"))
+
+        rec1 = {"id": "sub-r1", "at": "2026-12-26T02:00:00Z"}
+        p1_txt = export_text("quiz-group", {
+            "round": 1, "current": 0, "state": "pending", "receipt": rec1,
+            "answers": {"q0": ["B"], "q1": ["A", "C"]},
+            "history": [{"round": 1, "receipt": rec1, "answers": {"q0": ["B"], "q1": ["A", "C"]}}],
+        })
+        p1_doc = mb.restore_backup([p1_txt], current=draft_doc)
+        self.assertEqual(p1_doc["state"], "pending")
+        self.assertEqual(p1_doc["submission_id"], "sub-r1")
+
+        # Idempotent replay of exact locked round-1 receipt succeeds.
+        mb.restore_backup([p1_txt], current=p1_doc)
+
+        r2_txt = export_text("quiz-group", {
+            "round": 2, "current": 0, "state": "draft", "receipt": None,
+            "answers": {"q0": ["C"]},
+            "history": [{"round": 1, "receipt": rec1, "answers": {"q0": ["B"], "q1": ["A", "C"]}}],
+        })
+        r2_doc = mb.restore_backup([r2_txt], current=p1_doc)
+        self.assertEqual(r2_doc["round"], 2)
+        self.assertEqual(len(r2_doc["history"]), 1)
+
+        tampered = r2_txt.replace("answer.t1: B", "answer.t1: A")
+        with self.assertRaises(mb.BackupConflictError) as ctx:
+            mb.restore_backup([tampered], current=p1_doc)
+        self.assertEqual(ctx.exception.code, "receipt_conflict")
+
+        # 2. answer-sheet multiline calculation answer round-trips verbatim.
+        calc_ans = "R = h²S\n0.30 × 12 = 3.6 kg\n\n|核对行"
+        as_txt = export_text("answer-sheet", {
+            "round": 1, "current": 0, "state": "pending", "receipt": rec1,
+            "answers": {"q0": calc_ans},
+            "history": [{"round": 1, "receipt": rec1, "answers": {"q0": calc_ans}}],
+        })
+        as_doc = mb.restore_backup([as_txt])
+        self.assertEqual(as_doc["questions"][0]["answer"], calc_ans)
+        self.assertEqual(as_doc["questions"][0]["type"], "calculation")
 
 
 if __name__ == "__main__":

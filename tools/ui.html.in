@@ -9,11 +9,13 @@ button,select,.upload,label{display:inline-flex;align-items:center;min-height:46
 button:disabled{opacity:.5;cursor:default}button.primary{background:var(--accent);color:var(--paper);font-weight:700}label{display:flex;width:100%;margin:9px 0}label:has(input:checked),.sel{background:var(--tint);border-color:var(--accent)}input{accent-color:var(--accent);width:20px;height:20px;flex:none}
 .row{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.row>*{flex:auto}textarea{width:100%;font:inherit;min-height:165px;background:var(--bg);color:inherit;border:1px solid var(--line);padding:12px;border-radius:10px}
 progress{accent-color:var(--accent);width:100%;height:9px}p{white-space:pre-wrap}#notice{color:var(--accent);font-weight:bold}.answer{background:var(--tint);padding:12px;border-radius:12px}button:focus-visible,summary:focus-visible,label:focus-within{outline:3px solid #c48722}footer{margin-top:24px}#jump button{min-width:44px;flex:none;justify-content:center}
+#modal[hidden]{display:none!important}#modal{position:fixed;inset:0;z-index:50;background:rgba(16,33,29,.58);display:flex;align-items:center;justify-content:center;padding:14px}.modal-card{width:min(100%,520px);max-height:90vh;overflow:auto;background:var(--paper);color:var(--fg);border:1px solid var(--line);border-radius:16px;padding:18px;box-shadow:0 12px 32px rgba(0,0,0,.22)}.modal-card h2{margin:0 0 8px}.modal-card p{margin:0 0 12px}.modal-card textarea{min-height:140px;margin:0 0 12px}
 </style>
 <body><header><small>随身复习　/　1.2</small><h1 id="title"></h1><div id="info"></div><progress id="bar" max="1" value="0"></progress></header>
 <div id="filters" class="row"></div><div id="jump" class="row"></div><main id="main"></main><div id="actions" class="row"></div><div id="notice" role="status"></div>
-<footer id="foot">仅当前页面暂存，关闭或刷新前请下载备份。共享设备请妥善保管文件。</footer>
+<footer id="foot">仅当前页面暂存，关闭或刷新前请复制或下载备份。共享设备请妥善保管文件。</footer>
 <div id="files" class="row"></div><input id="file" hidden type="file" accept="application/json,.json"><textarea hidden id="copy" readonly aria-label="手动复制备份"></textarea>
+<div id="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal-card"><h2 id="modalTitle"></h2><p id="modalBody"></p><textarea id="modalInput" hidden aria-label="粘贴备份 JSON"></textarea><div class="row"><button id="modalCancel" type="button">取消</button><button id="modalOk" type="button" class="primary">确认</button></div></div></div>
 <script>
 'use strict';
 const DATA=@@DATA@@;
@@ -131,7 +133,19 @@ function getStore(){try{const st=window.localStorage;if(!st)return null;const k=
 let localOn=false;
 function persist(){if(!localOn)return;const st=getStore();if(!st){localOn=false;show('本机暂存不可用，请改用“下载完整备份”或“复制备份”。');return}try{st.setItem(storeKey,snapshot())}catch{localOn=false;try{st.removeItem(optKey)}catch{}show('本机暂存写入失败，请改用“下载完整备份”或“复制备份”。')}}
 function scanExportPrivacy(){const hits=[],reEmail=/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/,rePhone=/(?:^|[^\d])1[3-9]\d{9}(?:$|[^\d])/,reId=/(?:^|[^\d])\d{17}[\dXx](?:$|[^\d])/;const checkTxt=(loc,txt)=>{if(typeof txt!=='string')return;if(reEmail.test(txt)||rePhone.test(txt)||reId.test(txt))hits.push(loc)};if(s.answers&&typeof s.answers==='object')for(const [k,v] of Object.entries(s.answers))if(typeof v==='string')checkTxt('第 '+(Number(k.slice(1))+1)+' 题',v);if(Array.isArray(s.history))for(const h of s.history)if(h&&h.answers&&typeof h.answers==='object')for(const [k,v] of Object.entries(h.answers))if(typeof v==='string')checkTxt('历史第 '+h.round+' 轮第 '+(Number(k.slice(1))+1)+' 题',v);return hits}
+function encField(k,v){const val=String(v);if(/[\r\n]/.test(val)||val.startsWith('|')||/^\s|\s$/.test(val)){const norm=val.replace(/\r\n/g,'\n').replace(/\r/g,'\n');return[k+':',...norm.split('\n').map(ln=>ln===''?'  |':'  | '+ln)]}return[val===''?k+':':k+': '+val]}
+function mobileText(){const course=(DATA.course||DATA.title).replace(/[\r\n]+/g,' ').trim(),sid=(DATA.session_id||(DATA.id+'-session')).replace(/[\r\n]+/g,' ').trim(),cur=items[s.current]?items[s.current].id:items[0].id;const lines=['=== ADAPTIVE-REVIEW-BACKUP ===','format: adaptive-review-mobile-text-1.2','storage_scope: text_or_file_copy','course: '+course,'session_id: '+sid,'part: 1/1','quiz_id: '+DATA.id,'quiz_revision: '+DATA.revision,'round: '+s.round,'state: '+s.state,'interaction_mode: quiz_group','feedback_mode: formal','target: '+DATA.target,'cursor_question_id: '+cur,'next_action: '+(s.receipt?'review':'resume')];if(DATA.rules)lines.push(...encField('public_rules',DATA.rules));lines.push('question_order: '+items.map(q=>q.id).join(','));if(s.receipt){lines.push('submission_id: '+s.receipt.id,'submitted_at: '+s.receipt.at)}items.forEach((q,i)=>{lines.push('[Q:'+q.id+']','type: '+(q.options?(q.multi?'multiple_choice':'single_choice'):(kind==='answer-sheet'?'calculation':'short_answer')),'points: '+q.points,...encField('prompt',q.text));if(q.options){const okays=Object.keys(q.options);lines.push('option_order: '+okays.join(','));for(const ok of okays)lines.push(...encField('option.'+ok,q.options[ok]))}const raw=q.options?(ans(i)||[]).join(','):(ans(i)||'');lines.push(...encField('answer',raw),'hint_level: 0','answer_revealed: false')});for(const h of s.history){if(h.round>=s.round||!h.receipt)continue;lines.push('[HISTORY round='+h.round+' submission_id='+h.receipt.id+' submitted_at='+h.receipt.at+']','state: pending');const entries=items.map((q,i)=>({id:q.id,val:q.options?(h.answers[key(i)]||[]).join(','):(h.answers[key(i)]||'')})).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);for(const e of entries)lines.push(...encField('answer.'+e.id,e.val),'status.'+e.id+': pending','hint_level.'+e.id+': 0','answer_revealed.'+e.id+': false')}lines.push('=== END-PART 1/1 ===');return lines.join('\n')+'\n'}
 // end helpers
+let modalDone=null,lastFocus=null;
+function closeModal(){const m=$('modal');if(m.hidden)return;m.hidden=true;$('modalInput').hidden=true;$('modalInput').value='';modalDone=null;if(lastFocus&&typeof lastFocus.focus==='function')try{lastFocus.focus()}catch{}lastFocus=null}
+function openModal({title,body,confirmText='确认',cancelText='取消',inputPlaceholder=null,onConfirm}){lastFocus=document.activeElement;const m=$('modal'),inp=$('modalInput');$('modalTitle').textContent=title;$('modalBody').textContent=body;$('modalOk').textContent=confirmText;$('modalCancel').textContent=cancelText;if(inputPlaceholder!==null){inp.hidden=false;inp.placeholder=inputPlaceholder;inp.value=''}else{inp.hidden=true;inp.value=''}modalDone=onConfirm;m.hidden=false;(inputPlaceholder!==null?inp:$('modalOk')).focus()}
+$('modalCancel').onclick=closeModal;
+$('modal').onclick=e=>{if(e.target===$('modal'))closeModal()};
+$('modalOk').onclick=()=>{const fn=modalDone,val=$('modalInput').hidden?null:$('modalInput').value;closeModal();if(fn)fn(val)};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('modal').hidden)closeModal()});
+function execCopy(t){const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.setAttribute('aria-hidden','true');ta.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';document.body.append(ta);let ok=false;try{ta.focus();ta.select();ta.setSelectionRange(0,t.length);ok=!!document.execCommand('copy')}catch{ok=false}finally{ta.remove()}return ok}
+async function copyText(t,okMsg,warn=''){let copied=false;if(window.isSecureContext&&navigator.clipboard&&typeof navigator.clipboard.writeText==='function'){try{await navigator.clipboard.writeText(t);copied=true}catch{copied=false}}if(!copied)copied=execCopy(t);if(copied){$('copy').hidden=true;show(okMsg+warn)}else{const x=$('copy');x.hidden=false;x.value=t;x.focus();x.select();show('请手动复制下方内容。'+warn)}}
+const warnPrivacy=()=>{const hits=scanExportPrivacy();return hits.length?' 提醒：'+[...new Set(hits)].join('、')+'含疑似个人信息，请复核脱敏后再分享。':''};
 function head(txt,a,n){$('info').textContent=txt;$('bar').max=n||1;$('bar').value=a}
 function refresh(){const n=items.filter((_,i)=>done(i)).length;
  head((s.receipt?'已交待批':'正式测评 · 第 '+s.round+' 轮')+'　'+n+'/'+items.length+' 已答 · 剩 '+(items.length-n)+' 题 · '+items.reduce((a,q)=>a+q.points,0)+' 分 / 目标 '+DATA.target,n,items.length);
@@ -155,14 +169,16 @@ function paper(){
  });
  refresh();btn(a,'全部展开',()=>document.querySelectorAll('main details').forEach(x=>x.open=true));
  if(!s.receipt)btn(a,'确认交卷',()=>{if(s.receipt)return;let count=items.filter((_,i)=>!done(i)).length;
- if(!confirm('还有 '+count+' 题未答。确认锁定本轮？交卷后请导出回传批改。'))return;
+ openModal({title:'确认交卷',body:'还有 '+count+' 题未答。确认锁定本轮？交卷后请复制回执或导出备份回传批改。',confirmText:'确认锁定交卷',cancelText:'取消',onConfirm:()=>{
+ if(s.receipt)return;
  let receipt,answers;
  try{
    const id=crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
    receipt={id,at:now()};answers=JSON.parse(JSON.stringify(s.answers));
  }catch{return show('无法生成交卷回执，草稿保留。请先导出备份。')}
- s.history.push({round:s.round,answers,receipt});s.receipt=receipt;s.state='pending';persist();render()},'primary');
- else{el('p','已锁定本轮 · '+s.receipt.at+'\n下载或复制答卷，发给导师批改。此页面不自动发送。',$('main'),'answer');
+ s.history.push({round:s.round,answers,receipt});s.receipt=receipt;s.state='pending';persist();render()}})},'primary');
+ else{const card=el('div','',$('main'),'answer');el('p','已锁定本轮 · '+s.receipt.at+'\n点击「复制交卷回执」粘贴回对话批改（兼容 mobile_backup.py 校验）。此页面不自动发送。',card);
+ btn(card,'复制交卷回执',()=>copyText(mobileText(),'交卷回执已复制，请粘贴回对话批改。',warnPrivacy()),'primary');
  btn(a,'另开一轮',()=>{s.round++;s.receipt=null;s.state='draft';s.answers={};s.fold=[];s.current=0;persist();render()})}}
 function practice(){
  let f=$('filters'),m=$('main'),a=$('actions');
@@ -211,16 +227,9 @@ function render(){for(let id of ['main','filters','jump','actions','notice'])$(i
 function snapshot(){if(formal)s.fold=Array.from(document.querySelectorAll('main details'),(d,i)=>d.open?-1:i).filter(i=>i>=0);return JSON.stringify(s)}
 let bootNotice='';
 if(!dash){const st=getStore();if(st){try{if(st.getItem(optKey)==='1'){localOn=true;const raw=st.getItem(storeKey);if(raw){const d=JSON.parse(raw);if(d&&d.format===s.format&&same(d.data,DATA)){validateSheet(d);s=d;bootNotice='已从本机暂存恢复，可随时清除。'}}}}catch{try{st.removeItem(storeKey)}catch{}}}}
-if(!dash){
- const warnPrivacy=()=>{const hits=scanExportPrivacy();return hits.length?' 提醒：'+[...new Set(hits)].join('、')+'含疑似个人信息，请复核脱敏后再分享。':''};
- btn($('files'),'下载完整备份',()=>{let a=document.createElement('a');a.download=DATA.id+'-r'+s.round+'.json';a.href=URL.createObjectURL(new Blob([snapshot()],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);show('已请求下载，请确认文件已保存。'+warnPrivacy())});
- btn($('files'),'复制备份',async()=>{let t=snapshot();try{await navigator.clipboard.writeText(t);show('备份已复制，请妥善保管。'+warnPrivacy())}catch{let x=$('copy');x.hidden=false;x.value=t;x.select();show('请手动复制下方内容。'+warnPrivacy())}});
- let optBtn=btn($('files'),localOn?'关闭本机暂存':'开启本机暂存',()=>{const st=getStore();if(localOn){localOn=false;if(st)try{st.removeItem(optKey);st.removeItem(storeKey)}catch{}optBtn.textContent='开启本机暂存';show('已关闭本机暂存，当前仅保留在本页内存。');return}if(!st){show('本机暂存不可用，请改用“下载完整备份”或“复制备份”。');return}try{st.setItem(optKey,'1');st.setItem(storeKey,snapshot());localOn=true;optBtn.textContent='关闭本机暂存';show('已开启本机暂存（按课程与版本隔离，仅本机保存）。')}catch{localOn=false;try{st.removeItem(optKey)}catch{}show('本机暂存写入失败，请改用“下载完整备份”或“复制备份”。')}});
- btn($('files'),'清除本机暂存',()=>{const st=getStore();localOn=false;if(st)try{st.removeItem(storeKey);st.removeItem(optKey)}catch{}optBtn.textContent='开启本机暂存';show('已清除本页本机暂存。')})}
-btn($('files'),dash?'读取记录':'恢复备份',()=>$('file').click());
-$('file').onchange=async e=>{let file=e.target.files[0];e.target.value='';if(!file)return;
- try{if(file.size>16777216)throw Error();
- let d=JSON.parse(await file.text());
+function applyImportedJson(text){
+ try{if(typeof text!=='string'||!text.trim()||text.length>16777216)throw Error();
+ let d=JSON.parse(text);
  if(dash){
    const obj=x=>x&&typeof x==='object'&&!Array.isArray(x);
    if(d.format==='adaptive-ui-1.2'&&d.data?.kind==='question-bank'&&typeof d.data.title==='string'){
@@ -236,10 +245,19 @@ $('file').onchange=async e=>{let file=e.target.files[0];e.target.value='';if(!fi
  }
  if(d.format!==s.format||!same(d.data,DATA)||!Array.isArray(d.order)||d.order.length!==items.length||new Set(d.order).size!==d.order.length||!d.order.every(i=>Number.isInteger(i)&&i>=0&&i<items.length)||!d.order.includes(d.current)||!Number.isInteger(d.round)||d.round<1||!Array.isArray(d.history)||!Array.isArray(d.fold)||!Array.isArray(d.star)||!Array.isArray(d.filters)||!d.answers||typeof d.answers!=='object')throw Error();
  validateSheet(d);
-
- if(!confirm('恢复第 '+d.round+' 轮会替换本页状态，请先备份当前输入。继续？'))return;
- let prev=s;try{s=d;render();persist()}catch(err){s=prev;render();throw err}show('已恢复至本页。')
- }catch{show('文件不匹配或记录不完整，请核对版本和题组。')}};
+ openModal({title:'确认恢复备份',body:'恢复第 '+d.round+' 轮会替换本页状态，请先备份当前输入。继续？',confirmText:'确认恢复',cancelText:'取消',onConfirm:()=>{
+   let prev=s;try{s=d;render();persist()}catch(err){s=prev;render();throw err}show('已恢复至本页。')}});
+ }catch{show('文件不匹配或记录不完整，请核对版本和题组。')}}
+if(!dash){
+ btn($('files'),'下载完整备份',()=>{let a=document.createElement('a');a.download=DATA.id+'-r'+s.round+'.json';a.href=URL.createObjectURL(new Blob([snapshot()],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);show('已请求下载；若当前内置预览不支持下载，请改用复制按钮。'+warnPrivacy())});
+ btn($('files'),'复制备份',()=>copyText(snapshot(),'备份已复制，请妥善保管。',warnPrivacy()));
+ if(formal)btn($('files'),'复制文本回执',()=>copyText(mobileText(),'文本回执已复制，可粘贴回对话。',warnPrivacy()));
+ let optBtn=btn($('files'),localOn?'关闭本机暂存':'开启本机暂存',()=>{const st=getStore();if(localOn){localOn=false;if(st)try{st.removeItem(optKey);st.removeItem(storeKey)}catch{}optBtn.textContent='开启本机暂存';show('已关闭本机暂存，当前仅保留在本页内存。');return}if(!st){show('本机暂存不可用，请改用“下载完整备份”或“复制备份”。');return}try{st.setItem(optKey,'1');st.setItem(storeKey,snapshot());localOn=true;optBtn.textContent='关闭本机暂存';show('已开启本机暂存（按课程与版本隔离，仅本机保存）。')}catch{localOn=false;try{st.removeItem(optKey)}catch{}show('本机暂存写入失败，请改用“下载完整备份”或“复制备份”。')}});
+ btn($('files'),'清除本机暂存',()=>{const st=getStore();localOn=false;if(st)try{st.removeItem(storeKey);st.removeItem(optKey)}catch{}optBtn.textContent='开启本机暂存';show('已清除本页本机暂存。')})}
+btn($('files'),dash?'读取记录':'恢复备份',()=>$('file').click());
+btn($('files'),dash?'粘贴读取':'粘贴恢复',()=>openModal({title:dash?'粘贴记录 JSON':'粘贴备份 JSON',body:dash?'粘贴 1.2 课程进度或题库备份 JSON，仅在本页读取。':'粘贴本页面的 adaptive-ui-1.2 备份 JSON。',confirmText:dash?'读取':'解析恢复',cancelText:'取消',inputPlaceholder:'在此粘贴 JSON 内容…',onConfirm:raw=>applyImportedJson(raw)}));
+$('file').onchange=async e=>{let file=e.target.files[0];e.target.value='';if(!file)return;
+ try{if(file.size>16777216)throw Error();applyImportedJson(await file.text())}catch{show('文件不匹配或记录不完整，请核对版本和题组。')}};
 render();
 if(bootNotice)show(bootNotice);
 </script></body></html>

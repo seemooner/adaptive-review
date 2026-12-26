@@ -81,3 +81,12 @@
 ### 交互实现自检项
 
 构建可执行网页组件时，交付前应确保以下行为可靠：修改答案、未完成暂存、折叠展开不丢数据、切换模式不误清、部分空题提示、正式提交锁定、重做新建轮次、复制/导出备份准确、移动端布局不溢出。
+
+## 5. Gemini 任务模式（云电脑 + 内置预览 / Canvas）
+
+当会话实测具备云电脑代码执行（如运行 `scripts/render_ui.py`、`scripts/mobile_backup.py`、`scripts/validate_progress.py`）且可在内置预览 / Canvas 中运行 HTML 时，采用以下混合路由与受限沙盒规范：
+
+- **混合路由**：整组测验（`quiz_group`）、主观/计算答题卡（`answer_sheet`）、连续刷题库（`question_bank`）、闪卡（`recall`）与进度看板（`dashboard`）默认生成交互 HTML 并在内置预览中打开；单题问答、概念讲解与临考极短速记留在纯文本对话，用户口令可随时覆盖。
+- **沙盒兼容约束**：内置预览拦截或不可依赖原生 `confirm()` / `alert()`，统一使用页内自定义 Modal 确认；`Blob + a.download` 下载在预览内可能无响应，交卷回传与恢复以文本复制/粘贴为主（`复制交卷回执`、`复制文本回执`、`粘贴恢复`、`粘贴读取`）。
+- **三段式剪贴板降级**：依次尝试 `navigator.clipboard.writeText` → 隐藏只读 `textarea` + `document.execCommand('copy')` → 展开页面底部只读文本框手动全选复制。
+- **无桥接交卷闭环**：页面本身仍无法自动向聊天框发消息。正式卷交卷锁定后，引导用户点击「复制交卷回执」粘贴回对话；云电脑侧用 `scripts/mobile_backup.py` 解析该 `adaptive-review-mobile-text-1.2` 短行回执，核对 `quiz_id`、`quiz_revision`、`round`、`submission_id` 与防篡改/去重后再批改。云沙盒随会话重置，不作为持久存储。

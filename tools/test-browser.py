@@ -10,6 +10,7 @@ Uses only bundled examples and browser-created synthetic backups.
 import copy
 import json
 import os
+import sys
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
@@ -17,7 +18,10 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 
-UI = Path(__file__).resolve().parents[1] / "adaptive-review" / "assets" / "ui"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+UI = REPO_ROOT / "adaptive-review" / "assets" / "ui"
+sys.path.insert(0, str(REPO_ROOT / "adaptive-review" / "scripts"))
+import mobile_backup as mb  # noqa: E402
 VIEWPORTS = {
     "desktop": {"viewport": {"width": 1280, "height": 900}},
     **{
@@ -49,10 +53,11 @@ class BrowserTests(unittest.TestCase):
         context = self.browser.new_context(
             **VIEWPORTS[mode], locale="zh-CN", accept_downloads=True
         )
-        errors, requests = [], []
+        errors, requests, dialogs = [], [], []
         page = context.new_page()
         width = VIEWPORTS[mode]["viewport"]["width"]
         page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("dialog", lambda dialog: (dialogs.append(dialog.message), dialog.dismiss()))
 
         def reject_external(route):
             requests.append(route.request.url)
@@ -70,6 +75,7 @@ class BrowserTests(unittest.TestCase):
                                  width + 1, "Unexpected page overflow after interaction")
             self.assertEqual(errors, [], "Uncaught JavaScript errors")
             self.assertEqual(requests, [], "Unexpected external network requests")
+            self.assertEqual(dialogs, [], "Unexpected native browser dialog")
         finally:
             context.close()
 
@@ -92,14 +98,26 @@ class BrowserTests(unittest.TestCase):
             self.button(page, "下载完整备份", mode)
         return json.loads(event.value.path().read_text(encoding="utf-8"))
 
-    def import_backup(self, page, data, *, accept=False):
-        if accept:
-            page.once("dialog", lambda dialog: dialog.accept())
+    def confirm_modal(self, page, button_name, mode, width=None):
+        modal = page.locator("#modal")
+        expect(modal).to_be_visible()
+        if width is not None:
+            self.assertLessEqual(
+                page.evaluate("document.documentElement.scrollWidth"),
+                width + 1,
+                "Modal caused horizontal overflow",
+            )
+        self.press(page, modal.get_by_role("button", name=button_name, exact=True), mode)
+        expect(modal).to_be_hidden()
+
+    def import_backup(self, page, data, *, accept=False, mode="desktop"):
         page.locator("#file").set_input_files({
             "name": "synthetic-backup.json",
             "mimeType": "application/json",
             "buffer": json.dumps(data, ensure_ascii=False).encode("utf-8"),
         })
+        if accept:
+            self.confirm_modal(page, "确认恢复", mode)
 
     def test_quiz_formal_rounds_and_restore(self):
         for mode in VIEWPORTS:
@@ -141,21 +159,22 @@ class BrowserTests(unittest.TestCase):
                 self.choose(page, "q0", "C", mode)
                 page.reload()
                 expect(page.locator("#info")).to_contain_text("0/8 已答")
-                self.import_backup(page, draft, accept=True)
+                self.import_backup(page, draft, accept=True, mode=mode)
                 expect(page.locator("#notice")).to_contain_text("已恢复")
                 expect(page.locator('input[name="q0"][value="B"]')).to_be_checked()
 
-                page.once("dialog", lambda dialog: dialog.dismiss())
                 self.button(page, "确认交卷", mode)
+                self.confirm_modal(page, "取消", mode, width=VIEWPORTS[mode]["viewport"]["width"])
                 expect(page.locator("#info")).to_contain_text("正式测评")
                 expect(page.locator('input[name="q0"][value="B"]')).to_be_enabled()
 
-                page.once("dialog", lambda dialog: dialog.accept())
                 self.button(page, "确认交卷", mode)
+                self.confirm_modal(page, "确认锁定交卷", mode, width=VIEWPORTS[mode]["viewport"]["width"])
                 expect(page.locator("#info")).to_contain_text("已交待批")
                 expect(page.locator('input[name="q0"][value="B"]')).to_be_disabled()
                 expect(page.get_by_role("button", name="确认交卷", exact=True)).to_have_count(0)
-                expect(page.locator("main .answer")).to_contain_text("下载或复制答卷")
+                expect(page.locator("main .answer")).to_contain_text("复制交卷回执")
+                expect(page.get_by_role("button", name="复制交卷回执", exact=True)).to_be_visible()
                 locked = self.backup(page, mode)
                 self.assertEqual(locked["state"], "pending")
                 self.assertEqual(locked["history"][0]["answers"], draft["answers"])
@@ -171,13 +190,13 @@ class BrowserTests(unittest.TestCase):
 
             # A second context cannot rely on draft state from the original tab.
             with self.subTest(viewport=mode), self.demo("quiz-group", mode) as page:
-                self.import_backup(page, second, accept=True)
+                self.import_backup(page, second, accept=True, mode=mode)
                 expect(page.locator("#notice")).to_contain_text("已恢复")
                 recovered = self.backup(page, mode)
                 for field in ("answers", "history", "round", "order", "state", "data", "receipt"):
                     self.assertEqual(recovered[field], second[field])
                 # Restore a locked backup and verify UI and history together.
-                self.import_backup(page, locked, accept=True)
+                self.import_backup(page, locked, accept=True, mode=mode)
                 expect(page.locator("#notice")).to_contain_text("已恢复")
                 expect(page.locator('input[name="q0"][value="B"]')).to_be_disabled()
                 restored = self.backup(page, mode)
@@ -214,6 +233,7 @@ class BrowserTests(unittest.TestCase):
             with self.subTest(viewport=mode), self.demo("answer-sheet", mode) as page:
                 page.context.set_offline(True)
                 page.evaluate("Object.defineProperty(navigator, 'clipboard', {value: undefined})")
+                page.evaluate("document.execCommand = () => false")
                 first = page.locator("main details").first
                 first.locator("textarea").fill(response)
                 page.set_viewport_size({"width": size["height"], "height": size["width"]})
@@ -232,7 +252,7 @@ class BrowserTests(unittest.TestCase):
                 self.assertEqual(saved, self.backup(page, mode))
             with self.subTest(restore=mode), self.demo("answer-sheet", mode) as page:
                 page.context.set_offline(True)
-                self.import_backup(page, saved, accept=True)
+                self.import_backup(page, saved, accept=True, mode=mode)
                 expect(page.locator("#notice")).to_contain_text("已恢复")
                 self.assertEqual(self.backup(page, mode), saved)
                 page.locator("#jump button").first.tap()
@@ -248,8 +268,8 @@ class BrowserTests(unittest.TestCase):
                 draft = self.backup(page, mode)
                 self.assertEqual(draft["answers"]["q0"], response)
                 self.assertEqual(draft["state"], "draft")
-                page.once("dialog", lambda dialog: dialog.accept())
                 self.button(page, "确认交卷", mode)
+                self.confirm_modal(page, "确认锁定交卷", mode, width=VIEWPORTS[mode]["viewport"]["width"])
                 expect(page.locator("main textarea").first).to_have_attribute("readonly", "")
                 self.assertEqual(self.backup(page, mode)["history"][0]["answers"]["q0"], response)
 
@@ -343,6 +363,86 @@ class BrowserTests(unittest.TestCase):
                 expect(page.locator("h2")).to_have_text("示例课程（请替换）")
                 expect(page.locator("main")).to_contain_text("目标 80%")
                 expect(page.locator("main")).to_contain_text("暂无证据")
+
+    def test_preview_exec_copy_receipt_and_paste_restore(self):
+        # 1. Three-tier copy fallback & mobile_backup.py receipt parsing on quiz-group
+        with self.demo("quiz-group", "mobile-390") as page:
+            page.evaluate("""() => {
+                window.__execCopied = [];
+                Object.defineProperty(navigator, 'clipboard', {
+                    value: { writeText: async () => { throw new Error('blocked in preview'); } }
+                });
+                const orig = document.execCommand?.bind(document);
+                document.execCommand = (cmd) => {
+                    if (cmd === 'copy') {
+                        const ae = document.activeElement;
+                        window.__execCopied.push(ae ? ae.value : '');
+                        return true;
+                    }
+                    return orig ? orig(cmd) : false;
+                };
+            }""")
+            self.choose(page, "q0", "B", "mobile-390")
+            draft = self.backup(page, "mobile-390")
+            self.button(page, "确认交卷", "mobile-390")
+            self.confirm_modal(page, "确认锁定交卷", "mobile-390", width=390)
+            self.button(page, "复制交卷回执", "mobile-390")
+            expect(page.locator("#copy")).to_be_hidden()
+            expect(page.locator("#notice")).to_contain_text("交卷回执已复制")
+            receipt_text = page.evaluate("window.__execCopied.at(-1)")
+            parsed = mb.restore_backup([receipt_text])
+            self.assertEqual(parsed["state"], "pending")
+            self.assertEqual(parsed["questions"][0]["answer"], "B")
+
+            # Force Tier 3 fallback when execCommand also fails.
+            page.evaluate("document.execCommand = () => false")
+            self.button(page, "复制交卷回执", "mobile-390")
+            expect(page.locator("#copy")).to_be_visible()
+            expect(page.locator("#notice")).to_contain_text("请手动复制下方内容")
+            self.assertEqual(page.locator("#copy").input_value(), receipt_text)
+
+        # 2. Paste restore on quiz-group without <input type="file">
+        with self.demo("quiz-group", "mobile-320") as page:
+            self.button(page, "粘贴恢复", "mobile-320")
+            modal = page.locator("#modal")
+            expect(modal).to_be_visible()
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth"), 321)
+            page.locator("#modalInput").fill(json.dumps(draft, ensure_ascii=False))
+            self.press(page, modal.get_by_role("button", name="解析恢复", exact=True), "mobile-320")
+            self.confirm_modal(page, "确认恢复", "mobile-320", width=320)
+            expect(page.locator("#notice")).to_contain_text("已恢复")
+            expect(page.locator('input[name="q0"][value="B"]')).to_be_checked()
+
+        # 3. Multiline answer-sheet receipt round-trips through mobile_backup.py
+        with self.demo("answer-sheet", "mobile-390") as page:
+            page.evaluate("""() => {
+                window.__execCopied = [];
+                Object.defineProperty(navigator, 'clipboard', { value: undefined });
+                document.execCommand = (cmd) => {
+                    if (cmd === 'copy') {
+                        window.__execCopied.push(document.activeElement?.value || '');
+                        return true;
+                    }
+                    return false;
+                };
+            }""")
+            calc = "R = h²S\n0.30 × 12 = 3.6 kg"
+            page.locator("main textarea").first.fill(calc)
+            self.button(page, "确认交卷", "mobile-390")
+            self.confirm_modal(page, "确认锁定交卷", "mobile-390", width=390)
+            self.button(page, "复制交卷回执", "mobile-390")
+            as_receipt = page.evaluate("window.__execCopied.at(-1)")
+            parsed_as = mb.restore_backup([as_receipt])
+            self.assertEqual(parsed_as["questions"][0]["answer"], calc)
+
+        # 4. Paste load on dashboard without <input type="file">
+        with self.demo("dashboard", "mobile-390") as page:
+            raw_prog = (UI.parent / "progress-template.json").read_text(encoding="utf-8")
+            self.button(page, "粘贴读取", "mobile-390")
+            page.locator("#modalInput").fill(raw_prog)
+            self.press(page, page.locator("#modal").get_by_role("button", name="读取", exact=True), "mobile-390")
+            expect(page.locator("h2")).to_have_text("示例课程（请替换）")
+            expect(page.locator("#notice")).to_contain_text("已读取记录")
 
 
 if __name__ == "__main__":
