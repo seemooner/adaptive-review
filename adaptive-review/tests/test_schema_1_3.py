@@ -458,6 +458,13 @@ class Schema13Tests(unittest.TestCase):
             mb.dump_backup(d12_bad)
         self.assertEqual(ctx.exception.code, "invalid_format")
 
+        # 1.3 history map subset checks reject ghost question keys
+        bad_hist_map = copy.deepcopy(g13)
+        bad_hist_map["history"][0]["eval_sources"]["GHOST"] = "deterministic"
+        with self.assertRaises(mb.BackupConflictError) as ctx:
+            mb.dump_backup(bad_hist_map)
+        self.assertEqual(ctx.exception.code, "invalid_format")
+
         # Bridge 1.3 mobile backup to 1.3 progress archive with summary gap note
         bridged = cs.mobile_backup_to_progress(restored)
         self.assertEqual(bridged["schema_version"], "1.3")

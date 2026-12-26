@@ -1,9 +1,10 @@
-# 1.3.2 · 未发布
+# 1.4.0 · 2026-12-27
 
-- 进度校验与合并共用 1.2 证据计算。两端掌握等级不一致时，只有新增的有效独立成功或跨日变式证据才能支持对应高等级。错答、受助、空答和已揭题重做不能激活旧高等级。
-- 合并时核对同一题组的评分标准版本、公开规则和目标分。旧档缺少可选字段时保留已知值，两个已知值冲突时暂停合并。
-- 重复导入网页答卷保留当前复习位置和已批成绩。拒绝跨轮复用回执、短行备份历史字段错配和未知版本。
-- 学习档案、网页快照和手机短行回执继续使用 1.2。1.3 迁移映射与样例仅供设计评审，尚未启用。
+- **整合 `1.3.2` 兼容加固（PR #10 & PR #11）**：统一证据计算模块 `scripts/evidence.py`，校验与合并共用单一事实源；两端掌握度不一致时须有新增有效独立成功或跨日变式证据才能推进（阻断错答、受助、空答、揭题重做借尸还魂旧高等级）；核对同题组 `rubric_version`、`public_rules`、`target_points` 并保留旧档可选字段与左侧复习游标；强化网页快照回执校验、`mobile_backup_to_progress` 历史完整性检查与未知题号子集拦截。
+- **启用 Schema `1.3` 与修订链追溯**：新增 `assets/progress-schema-1.3.json` 与 `assets/progress-template-1.3.json`（保留 `1.2` 默认模板与严格隔离）；引入 `eval_source`、`grading_status`、`exposure_phase`（解绑 `hint_level == 4` 与 `answer_revealed`，区分 `pre_submit`/`post_submit`/`unknown`）及只追加 `grading_revisions` 修订链（`supersedes` 线性追溯、防环/分叉/跨作答冲突，支持合法更正后自动降级重算）。
+- **迁移、回执与看板双版本互通**：`migrate_progress.py` 新增 `1.2 → 1.3` 无损迁移（写后读盘复核，历史评分保守标为 `legacy_unknown + provisional`）；`mobile_backup.py` 支持 `adaptive-review-mobile-text-1.3` 紧凑摘要位（默认仍输出 `1.2`，拦截重明细字段与 `format_downgrade`）；`convert_sheet.py` 支持 `--schema 1.2|1.3` 与 `1.3` 回执桥接；`export_progress.py` 扩展扫描 `grading_revisions[].reason`；`dashboard.html` 提前兼容读取 `1.2` 与 `1.3` 并分列确认分与待核暂评/争议摘要。
+- **新增确定性评分引擎 `scripts/grade_engine.py`**：纯标准库、零 `eval`、零副作用纯函数，支持单选、多选（全对/无错漏选部分分）、判断、等价填空、`Decimal` 精确容差与舍入顺序、14 类 SI 量纲单位换算及含 `depends_on` / `carry_forward_error` 的多采分点评分；无法判定统一返回 `unresolved`（存在待核项时不报最终总分），默认反剧透不泄露参考答案，并支持 `build_grading_revision` 写入 `1.3` 修订链。
+- **防泄题与五端规则同步**：`render_ui.py` 正式卷扩展禁嵌顶层与单题私有 `rubric`、`reference_solution`、`scoring_rules` 等字段；同步 `SKILL.md`、`references/04-assessment-and-mastery.md`、`MOBILE.txt`、`gemini-mobile/SKILL.md`、`docs/rule-matrix.md`、`README.md` 与 `tools/mobile-sync.json`。
 
 # 1.3.1 · 2026-12-26
 

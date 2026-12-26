@@ -9,7 +9,20 @@ ASSETS = Path(__file__).resolve().parents[1] / "assets"
 SCHEMA = json.loads((ASSETS / "ui-schema.json").read_text(encoding="utf-8"))
 TEMPLATE_PATH = ASSETS / "ui" / "template.html"
 V = Draft202012Validator(SCHEMA, format_checker=FormatChecker())
-FORBIDDEN_FORMAL_KEYS = frozenset(("key", "why", "back", "reference_answer", "answer_key"))
+FORBIDDEN_FORMAL_KEYS = frozenset((
+    "key",
+    "why",
+    "back",
+    "reference_answer",
+    "answer_key",
+    "rubric",
+    "private_rubric",
+    "rubric_items",
+    "solution",
+    "reference_solution",
+    "scoring_rules",
+))
+FORBIDDEN_FORMAL_TOP_KEYS = frozenset(("rubric", "private_rubric", "answer_key", "reference_answers"))
 
 
 def check(ok, message):
@@ -37,6 +50,9 @@ def escape_inline_json(data):
 def validate_ui_data(data):
     check(isinstance(data, dict), "输入须为 JSON 对象")
     kind = data.get("kind")
+    if kind in ("quiz-group", "answer-sheet"):
+        top_leaked = FORBIDDEN_FORMAL_TOP_KEYS & set(data.keys())
+        check(not top_leaked, f"正式卷顶层禁止包含私有评分字段: {sorted(top_leaked)}")
     if kind in ("quiz-group", "answer-sheet") and isinstance(data.get("items"), list):
         for item in data["items"]:
             if isinstance(item, dict):

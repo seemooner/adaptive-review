@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/seemooner/adaptive-review/actions/workflows/ci.yml/badge.svg)](https://github.com/seemooner/adaptive-review/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/seemooner/adaptive-review)](https://github.com/seemooner/adaptive-review/releases/latest)
 
-**v1.3.1** · 面向大学课程学习、考试复习、真题训练和长期知识掌握的跨平台 AI Skill。
+**v1.4.0** · 面向大学课程学习、考试复习、真题训练和长期知识掌握的跨平台 AI Skill。
 
 Adaptive Review is a modular, platform-aware study and exam-preparation skill with source indexing, guided learning, assessments and progress tracking.
 
@@ -10,10 +10,10 @@ Adaptive Review is a modular, platform-aware study and exam-preparation skill wi
 
 | 版本 | 适用环境 | 入口 / 下载 |
 | --- | --- | --- |
-| 完整版 | ChatGPT、Codex 或其他支持技能文件和可选代码执行的环境 | [SKILL.md](adaptive-review/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.3.1/adaptive-review-v1.3.1.zip) |
-| Gemini Mobile 无代码版 | Gemini 移动端，尤其是关联 NotebookLM 且无法执行脚本的会话 | [SKILL.md](gemini-mobile/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.3.1/adaptive-review-gemini-mobile-v1.3.1.zip) |
+| 完整版 | ChatGPT、Codex 或其他支持技能文件和可选代码执行的环境 | [SKILL.md](adaptive-review/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.4.0/adaptive-review-v1.4.0.zip) |
+| Gemini Mobile 无代码版 | Gemini 移动端，尤其是关联 NotebookLM 且无法执行脚本的会话 | [SKILL.md](gemini-mobile/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.4.0/adaptive-review-gemini-mobile-v1.4.0.zip) |
 
-[SHA-256 校验值](https://github.com/seemooner/adaptive-review/releases/download/v1.3.1/SHA256SUMS.txt)
+[SHA-256 校验值](https://github.com/seemooner/adaptive-review/releases/download/v1.4.0/SHA256SUMS.txt)
 
 ## 核心功能
 
@@ -22,7 +22,7 @@ Adaptive Review is a modular, platform-aware study and exam-preparation skill wi
 - 交互题组、独立题库、闪卡、计算与主观题答题卡。
 - 正式交卷与草稿分离，采分点批改、错因诊断、错题变式和历史原答保留。
 - 当场学习推进与跨日掌握分离；复习档案可备份和恢复。
-- 完整版含 14 个参考模块、5 个 HTML 模板、8 个可选 Python 工具及测试。
+- 完整版含 14 个参考模块、5 个 HTML 模板、10 个可选 Python 工具（含 `evidence.py` 与 `grade_engine.py`）及测试。
 
 ## 快速开始
 
@@ -87,7 +87,7 @@ python tools/test-browser.py
 
 - HTML 页面需要支持 JavaScript 的浏览器，示例题不是真题；正式网页提交只锁定答卷，不自动回传模型评分。
 - Gemini/NotebookLM 资料分类与移动端交互尚需目标客户端验收；索引仅覆盖实际可见资料，不保证后台扫描或跨端自动同步。
-- 本仓库只发布 Skill 和示例模板，不包含个人课程原件、私人学习档案或账号凭据。发布 ZIP 额外附带 MIT 许可证，档案格式沿用 1.2。
+- 本仓库只发布 Skill 和示例模板，不包含个人课程原件、私人学习档案或账号凭据。发布 ZIP 额外附带 MIT 许可证；完整版同时支持 `1.2` 与 `1.3` 学习档案格式（默认保留 `1.2` 模板并附 `progress-template-1.3.json`）。
 
 ## 许可证
 
