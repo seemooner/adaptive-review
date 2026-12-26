@@ -243,6 +243,9 @@ class ReleaseToolTests(unittest.TestCase):
         self.assertNotIn("pull_request", rel_text)
         self.assertNotIn("branches:", rel_text)
 
+        self.assertTrue((ROOT / "adaptive-review" / "assets" / "ui" / "template.html").is_file())
+        self.assertEqual(list((ROOT / "adaptive-review").rglob("*.in")), [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

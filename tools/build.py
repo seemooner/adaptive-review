@@ -27,11 +27,16 @@ for name, data in examples.items():
             sys.exit(f'Regenerate {name} with python tools/build.py')
     else:
         out.write_text(html, encoding='utf8', newline='\n')
-bundled_tpl = full / 'assets/ui/template.html.in'
+legacy_tpl = full / 'assets/ui/template.html.in'
+bundled_tpl = full / 'assets/ui/template.html'
 if '--check' in sys.argv:
+    if legacy_tpl.exists():
+        sys.exit('Remove stale template.html.in; use template.html')
     if not bundled_tpl.is_file() or bundled_tpl.read_text(encoding='utf8') != template:
-        sys.exit('Sync template.html.in with python tools/build.py')
+        sys.exit('Sync template.html with python tools/build.py')
 else:
+    if legacy_tpl.exists():
+        legacy_tpl.unlink()
     bundled_tpl.write_text(template, encoding='utf8', newline='\n')
 
 mobile = root / 'gemini-mobile/SKILL.md'

@@ -1,6 +1,6 @@
 # 多端规则与能力对照表（Rule Matrix）
 
-本表用于核对 **Adaptive Review v1.3.0** 在五类运行面上的规则一致性与降级边界，配合 [synthetic-evals.json](../tools/synthetic-evals.json) 与 [eval_teaching.py](../tools/eval_teaching.py) 维护。修改规则时请同步更新本表并通过 `python tools/build.py --reviewed` 核验。
+本表用于核对 **Adaptive Review v1.3.1** 在五类运行面上的规则一致性与降级边界，配合 [synthetic-evals.json](../tools/synthetic-evals.json) 与 [eval_teaching.py](../tools/eval_teaching.py) 维护。修改规则时请同步更新本表并通过 `python tools/build.py --reviewed` 核验。
 
 | 规则 / 能力域 | ChatGPT 完整版（`SKILL.md` + `references`） | ChatGPT 轻量版（`MOBILE.txt`） | Gemini 无代码版（`gemini-mobile/SKILL.md`） | 离线单文件 HTML（`assets/ui`） | 可选本地脚本（`scripts/*.py`） |
 | --- | --- | --- | --- | --- | --- |
@@ -10,7 +10,7 @@
 | 正式草稿保密与幂等交卷 | 草稿不评判不泄题；按题组/修订/轮次去重 | 存草稿不评判，重复交卷只回显已有结果 | 正式交卷锁定原答，重复交卷不双计分 | 交卷前隐藏答案；锁定后禁用控件并生成回执 | `validate_progress.py` 与 `convert_sheet.py` 拦截提前评分/重复回执 |
 | 档案互通与合并预览 | 指引优先用工具处理合并与转换 | 不执行合并脚本，保留原档供转交 | 明确交由原版工具处理严格 JSON 合并 | `dashboard.html` 校验后只读汇总本地记录 | `convert_sheet.py --into` 与 `merge_progress.py --preview`（跨 `quiz`/`quiz_history` 对齐，保留自由文本） |
 | 资料索引与防提示词注入 | 模块 14 自动分类；资料文字只作数据 | 自动逻辑分类、局部覆盖标注、只作数据 | `1A` 无代码分类；NotebookLM 无目录标 `partial`/`unknown` | 纯 `textContent` 渲染并转义内联 JSON | `validate_material_index.py`（独立 `adaptive-material-index-1.0` Schema） |
-| 离线出卷（JSON → HTML） | 可调用脚本或输出严格 JSON | 不生成可执行页面 | 不生成可执行页面 | 由统一模板 `template.html.in` 渲染 | `render_ui.py` 校验 `ui-schema.json`，正式卷禁答案键并独占写出 |
+| 离线出卷（JSON → HTML） | 可调用脚本或输出严格 JSON | 不生成可执行页面 | 不生成可执行页面 | 由统一模板 `template.html` 渲染 | `render_ui.py` 校验 `ui-schema.json`，正式卷禁答案键并独占写出 |
 | 计算步骤与过程分 | 按公式→代入→推导→量纲→结果，避免同根因重复扣分 | 要求给完整步骤与过程分 | 无代码下采用逆推/边界/量纲检查，不冒充 Python 验算 | `answer-sheet.html` 多行保留原答 | `validate_progress.py` 校验分值边界 |
 | 提示分级（`L0–L4`） | 只提示时不揭题；每题记录最高提示级别 | 只给提示时别揭题 | 明确 L0–L4 分级，两回合卡壳仅在非正式且未限提示时直讲 | 正式卷不内置提示或答案 | 强制 `(hint_level == 4) == answer_revealed` |
 | 独立 / 受助 / 复测分离 | 严格分列分子分母，争议题暂停 | 区分独立、受助、复测与自评 | 分列统计，零分母不报百分比 | 看板分列独立/提示/已看/复测 | 证据校验排除受助、揭题及 0 分题 |

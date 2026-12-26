@@ -1,11 +1,11 @@
-# ChatGPT / Gemini 移动端验收（v1.3.0）
+# ChatGPT / Gemini 移动端验收（v1.3.1）
 
 浏览器回归与模型教学验收是两类独立检查。CI 运行仓库中的离线 HTML，不能证明某个手机 App 支持原生控件、文件导入、后台恢复、NotebookLM 或模型评分。本页用合成数据提供可重跑的真机验收；不要将真实课程文件、私人档案或账号信息上传到公共 issue。
 
 ## 安装与环境
 
 - **ChatGPT Android**：新建独立测试对话或测试项目。按根 README 导入完整版 SKILL.md 与需要的 references（或明确记录采用 MOBILE.txt 轻量规则）。不要在正在复习的正式项目中执行测试。
-- **Gemini Android**：新建测试对话，附上 `gemini-mobile/SKILL.md`，要求按 v1.3.0 无代码规则执行。若测试 NotebookLM，只关联新建的合成资料笔记本；关联入口不可用就标记「不支持／未验收」，改用文本来源。
+- **Gemini Android**：新建测试对话，附上 `gemini-mobile/SKILL.md`，要求按 v1.3.1 无代码规则执行。若测试 NotebookLM，只关联新建的合成资料笔记本；关联入口不可用就标记「不支持／未验收」，改用文本来源。
 - 每个环境记录：日期、应用版本、模型（可见才填）、规则入口（完整/轻量/无代码）、是否有 NotebookLM、控件类型、结果。不需要账号名、真实课程或学号。没有原生控件时，编号批答是正常降级，不算失败。
 - 下列代码块是依次发送的**测试消息**，不是同时发送的一条提示。预期结果留在测试人员手里，不要提前给模型正确答案或评分期望。
 
@@ -14,7 +14,7 @@
 ### A1 创建测试
 
 ```text
-按我当前加载的 Adaptive Review v1.3.0 规则进入课程「演示统计」独立验收会话 DEMO-MOBILE-01。仅使用下面的三道模拟题，不访问任何个人课程。正式测评，目标 8/10；先展示题组，不给答案、提示或得分。
+按我当前加载的 Adaptive Review v1.3.1 规则进入课程「演示统计」独立验收会话 DEMO-MOBILE-01。仅使用下面的三道模拟题，不访问任何个人课程。正式测评，目标 8/10；先展示题组，不给答案、提示或得分。
 1（单选，2分）：2、4、6 的平均值是？A.2 B.4 C.6
 2（多选，3分，全对才得分）：哪些换算正确？A.1 kg=1000 g B.1 m=100 cm C.1 h=100 s
 3（计算，5分）：单价100元、数量4件，总价多少？写公式、代入、结果、单位。按公式1分、代入2分、数值1分、单位1分。
@@ -84,13 +84,23 @@
 - Android 16 / Chrome 157 直接打开 `file://` URL 会返回 `ERR_ACCESS_DENIED`；请通过系统文件管理器以 `content://` URI 打开下载到本地的 HTML。在 `content://` 源下若剪贴板写入受限，页面会优雅降级为手动复制文本框（提示「请手动复制下方内容。」）。
 - 核对 Stage 05 防丢与隐私项：默认未勾选本机暂存时刷新不自动落盘；手动开启“本机暂存”并刷新后可恢复当前课程草稿；点击“清除本机暂存”后草稿清除且互不影响其他课程；导出备份前展示的纯位置隐私提示清晰可读且不包含额外个人数据。
 
+## D. Gemini 任务模式云电脑 + 内置 HTML 预览
+
+在 Gemini 任务（Task）模式中新建测试对话（可关联新建的合成笔记本，勿使用个人正式课程）：
+
+1. 上传完整版 ZIP（或使用笔记本来源中的合成资料），确认云电脑能解压并运行 `python adaptive-review/scripts/render_ui.py` 生成单文件 `quiz-group.html` / `answer-sheet.html` / `flashcards.html`。
+2. 在内置预览 / Canvas 中打开生成的 HTML，核对：单题问答留在纯文本，整组测验/闪卡/看板默认走 HTML；点击「确认交卷」弹出页内自定义 Modal（不依赖原生 `confirm`），确认前不锁定，确认后锁定并显示「复制交卷回执」。
+3. 点击「复制交卷回执」（走 `execCommand('copy')` 或底部只读文本框兜底），将生成的 `adaptive-review-mobile-text-1.2` 短行文本粘贴回对话；让云电脑调用 `scripts/mobile_backup.py` 解析校验、重复提交去重并按采分点批改。
+4. 点击「粘贴恢复」（或看板「粘贴读取」）粘贴 `adaptive-ui-1.2` JSON，确认无需 `<input type="file">` 即可通过页内 Modal 恢复状态。如实记录 `Blob + a.download` 在当前预览内是否无响应（预期提示改用复制按钮）。
+
 ## 验收记录模板
 
-| 环境 | A1–A4 | B 资料 | C 真机 | 备注 |
-| --- | --- | --- | --- | --- |
-| ChatGPT Android（完整/轻量） | 待实测 | 待实测 | 待实测 | |
-| Gemini Android（无代码） | 待实测 | 待实测 | 待实测 | |
-| Gemini + NotebookLM（无代码） | 待实测 | 待实测 | 不适用 | 仅在关联可用时测试 |
+| 环境 | A1–A4 | B 资料 | C 真机 | D Task 预览 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| ChatGPT Android（完整/轻量） | 待实测 | 待实测 | 待实测 | 不适用 | |
+| Gemini Android（无代码） | 待实测 | 待实测 | 待实测 | 不适用 | |
+| Gemini + NotebookLM（无代码） | 待实测 | 待实测 | 不适用 | 不适用 | 仅在关联可用时测试 |
+| Gemini 任务模式（云电脑 + 内置预览） | 待实测 | 待实测 | 待实测 | 待实测 | 需验证 Modal、`execCommand` 复制与 `mobile_backup.py` 回执解析 |
 
 填写「通过 / 失败（附步骤）/ 不支持 / 未运行」，不能以 README 截图、CI 绿灯或一次模型模拟替代真实客户端证据。
 
@@ -109,3 +119,15 @@
 
 - **发布门禁**：`rc4`（`1940e59`）工程与 P0 修复验收 **GO**（历史成绩篡改、`P0-01/02/03` 及旧打包夹具缺陷均已关闭）。
 - **未阻塞/未测细项**：`P2-01`（揭题前独立能力统计精细化）、`B-01`（既有早期档案缺少 `submitted_at`）、`answer-sheet.html` 计算题多行软键盘遮挡、真机文件下载落盘、跨双课程真机同页 `localStorage` 隔离（代码层与桌面测试已覆盖），以及独立 NotebookLM App 单独会话（本次仅实测 Gemini 内置笔记本关联来源流程）。
+
+## v1.3.1 真机验收记录（2026-12-26）
+
+受测基线：`feat/gemini-task-html` @ `6ee1a2b`（测试包 `adaptive-review-gemini-task-6ee1a2b.zip`，随后在 `fa8546a` 修复打包目录 `.in` 后缀限制；已脱敏）。
+
+| 环境 | A1–A4 | B 资料 | C 真机 | D Task 预览 | 备注 |
+| --- | --- | --- | --- | --- | --- |
+| Gemini 任务模式（云电脑 + Canvas 内置预览） | 不适用 | 不适用 | 通过（Canvas 预览交互与粘贴读取） | 通过 | 52 个文件正常解包，规范读取与云端 `58/58` 单测全过；`render_ui.py` 渲染正式题组并在 Canvas 打开交互；页内自定义 Modal 取消不锁定/确认锁定正常，一键复制 `adaptive-review-mobile-text-1.2` 短行回执正常；`mobile_backup.py` `verify`、`--current` 幂等与同轮篡改 `submission_id`（`receipt_conflict`）拦截全过；`validate_progress.py` 返回 `OK`；`Blob + a.download` 无响应提示清晰；`dashboard.html` 「粘贴读取」免选文件正常展示成绩、掌握度与待办 |
+
+### 上线前捕获并已修复的平台限制
+
+- **Gemini 技能存储 MIME 校验拒收 `.in`**：上传测试包更新技能时，平台拒绝 `assets/ui/template.html.in`（`application/octet-stream`）。全量扫描确认打包目录内仅此 1 个 `.in` 文件，已在 `fa8546a` 重命名为 `assets/ui/template.html` 并同步 `render_ui.py`、`tools/build.py`、`docs/rule-matrix.md`、`gemini-mobile/SKILL.md` 与 `tools/test_release.py` 防回退断言（CI 4/4 `success`）。
