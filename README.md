@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/seemooner/adaptive-review/actions/workflows/ci.yml/badge.svg)](https://github.com/seemooner/adaptive-review/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/seemooner/adaptive-review)](https://github.com/seemooner/adaptive-review/releases/latest)
 
-**v1.3.0** · 面向大学课程学习、考试复习、真题训练和长期知识掌握的跨平台 AI Skill。
+**v1.3.1** · 面向大学课程学习、考试复习、真题训练和长期知识掌握的跨平台 AI Skill。
 
 Adaptive Review is a modular, platform-aware study and exam-preparation skill with source indexing, guided learning, assessments and progress tracking.
 
@@ -10,10 +10,10 @@ Adaptive Review is a modular, platform-aware study and exam-preparation skill wi
 
 | 版本 | 适用环境 | 入口 / 下载 |
 | --- | --- | --- |
-| 完整版 | ChatGPT、Codex 或其他支持技能文件和可选代码执行的环境 | [SKILL.md](adaptive-review/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.3.0/adaptive-review-v1.3.0.zip) |
-| Gemini Mobile 无代码版 | Gemini 移动端，尤其是关联 NotebookLM 且无法执行脚本的会话 | [SKILL.md](gemini-mobile/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.3.0/adaptive-review-gemini-mobile-v1.3.0.zip) |
+| 完整版 | ChatGPT、Codex 或其他支持技能文件和可选代码执行的环境 | [SKILL.md](adaptive-review/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.3.1/adaptive-review-v1.3.1.zip) |
+| Gemini Mobile 无代码版 | Gemini 移动端，尤其是关联 NotebookLM 且无法执行脚本的会话 | [SKILL.md](gemini-mobile/SKILL.md) · [ZIP](https://github.com/seemooner/adaptive-review/releases/download/v1.3.1/adaptive-review-gemini-mobile-v1.3.1.zip) |
 
-[SHA-256 校验值](https://github.com/seemooner/adaptive-review/releases/download/v1.3.0/SHA256SUMS.txt)
+[SHA-256 校验值](https://github.com/seemooner/adaptive-review/releases/download/v1.3.1/SHA256SUMS.txt)
 
 ## 核心功能
 

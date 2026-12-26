@@ -1,3 +1,11 @@
+# 1.3.1 · 2026-12-26
+
+- 新增 Gemini 任务（Task）模式云电脑 + Canvas / 内置 HTML 预览适配与混合路由规范（`references/03-interactive-ui.md`、`gemini-mobile/SKILL.md`）：整组测验、计算答题卡、连续刷题库、闪卡与看板默认走交互 HTML，单题问答与极短速记留在纯文本对话，口令可覆盖；普通聊天/NotebookLM 仍保持默认 `no_code`。
+- 加固离线与预览沙盒交互（`tools/ui.html.in` 及 5 个单文件页面）：移除原生 `window.confirm()` / `alert()`，改用适配 `320px` 竖屏且不与主内容 `<h2>` 冲突的页内自定义 Modal（`<h3>` 标题）；剪贴板升级为 `isSecureContext` Clipboard API → 同步隐藏 `textarea` + `document.execCommand('copy')` → 底部只读文本框三段式降级；新增「粘贴恢复 / 粘贴读取」绕开 `Blob + a.download` 与选文件限制。
+- 正式卷新增「复制交卷回执 / 复制文本回执」，导出严格兼容 `scripts/mobile_backup.py` 的 `adaptive-review-mobile-text-1.2` 短行回执（含多行与首尾空白续行保留），支持云电脑侧解析、幂等去重与防篡改校验。
+- 将打包目录模板 `adaptive-review/assets/ui/template.html.in` 重命名为 `template.html`，修复 Gemini 技能存储校验拒收 `.in`（`application/octet-stream`）的问题，并在 `tools/build.py --check` 与 `tools/test_release.py` 增加防回退断言。
+- 补充前端 `mobileText()` → `mobile_backup.py` 互通测试、Chromium 自定义 Modal/复制降级/粘贴恢复测试及 D 项脱敏真机验收记录；学习档案格式保持 `1.2` 向后兼容。
+
 # 1.3.0 · 2026-12-24
 
 - 拆分日常检查与显式发布流水线（`ci.yml` / `release.yml`），新增 `tools/release.py` 对版本号、标签、变更日志与校验和及干净目录解压单测做强门禁核验并支持 `dry_run` 演练。

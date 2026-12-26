@@ -1,4 +1,4 @@
-# 随身学习与备考 · Adaptive Review 1.3.0
+# 随身学习与备考 · Adaptive Review 1.3.1
 
 ## 智能资料管理
 
