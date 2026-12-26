@@ -1,8 +1,8 @@
 """Local semantic checks. Never dereference imported URLs or perform suggested actions."""
 import json, sys
 from pathlib import Path
-from datetime import datetime, timedelta
 from jsonschema import Draft202012Validator, FormatChecker
+from evidence import collect_exposed, parse_iso_datetime, validate_topic_evidence
 
 SCHEMA = json.loads((Path(__file__).resolve().parents[1]/'assets/progress-schema.json').read_text('utf8'))
 V = Draft202012Validator(SCHEMA, format_checker=FormatChecker())
@@ -31,7 +31,7 @@ def save(data, path):
         f.write(text+'\n')
 
 def date(s):
-    return datetime.fromisoformat(s.replace('Z','+00:00'))
+    return parse_iso_datetime(s)
 
 def validate(d):
     error=next(V.iter_errors(d),None)
@@ -102,31 +102,10 @@ def validate(d):
             check(all(a['status'] in allowed for a in records),'题组与作答状态冲突')
         elif quiz['feedback_mode']=='formal':
             check(not quiz.get('submission_id') and all(a['status']=='draft' for a in records),'正式草稿不可提前评分')
-    exposed={(a['question_id'],a['round']) for a in attempts.values() if a['answer_revealed']}
+    exposed=collect_exposed(attempts.values())
     for t in topics.values():
         check(set(t.get('prerequisites',[]))<=topics.keys(),'前置考点不存在')
-        good=[]
-        for i in t.get('evidence_attempt_ids',[]):
-            a=attempts.get(i)
-            check(a and t['id'] in questions[a['question_id']]['topic_ids'] and a['status'] in ('submitted','retested') and not a.get('invalidated'),'无效证据')
-            max_score=a.get('max_score')
-            score=a.get('score')
-            if (not any(q==a['question_id'] and r<=a['round'] for q,r in exposed)
-                    and a['hint_level']==0
-                    and isinstance(max_score,(int,float)) and not isinstance(max_score,bool) and max_score>0
-                    and isinstance(score,(int,float)) and not isinstance(score,bool) and score==max_score
-                    and a['original_answer'].strip()):
-                good.append((date(a['submitted_at']),a['question_id'],a.get('delayed_variant',False)))
-        delayed=[b for b in good if b[2] and any(b[0]-a[0]>=timedelta(days=1) and a[1]!=b[1] for a in good)]
-        if t['mastery']=='mastered':
-            check(delayed,'缺跨日独立变式证据')
-        if t['mastery']=='proficient':
-            check(good,'缺独立成功证据')
-        for k,g in [('last_independent_success_at',good),('last_delayed_test_at',delayed)]:
-            if k in t:
-                check((date(t[k]) if t[k] else None)==max((b[0] for b in g),default=None),'日期与有效证据不符')
-        for k,g in [('independent_success_count',good),('delayed_success_count',delayed)]:
-            check(k not in t or t[k]==len(g),'统计与证据不符')
+        validate_topic_evidence(t,attempts,questions,exposed)
     return d
 
 def ensure_utf8_stdio():

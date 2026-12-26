@@ -75,3 +75,46 @@ class Tests(unittest.TestCase):
         self.d['attempts'].append(dict(self.a,id='retry',round=2,hint_level=0,answer_revealed=False,status='retested',score=1,max_score=1,grading_basis='simulated_rubric',submitted_at='2026-10-02T02:00:00Z'))
         self.d['topics'][0].update(mastery='proficient',evidence_attempt_ids=['retry'])
         self.reject()
+
+    def test_delayed_variant_requires_distinct_question(self):
+        self.a.update(status='submitted',score=1,max_score=1,grading_basis='simulated_rubric',submitted_at='2026-10-01T01:00:00Z')
+        self.d['attempts'].append(dict(self.a,id='b',round=2,status='retested',delayed_variant=True,submitted_at='2026-10-03T01:00:00Z'))
+        self.d['topics'][0].update(mastery='mastered',evidence_attempt_ids=['a','b'])
+        self.reject()
+
+    def test_invalidated_evidence_rejected_without_mutating_input(self):
+        self.a.update(status='submitted',score=1,max_score=1,grading_basis='simulated_rubric',submitted_at='2026-10-01T01:00:00Z',invalidated=True)
+        self.d['topics'][0].update(mastery='proficient',evidence_attempt_ids=['a'])
+        before=deepcopy(self.d)
+        self.reject()
+        self.assertEqual(self.d,before)
+
+    def test_mismatched_evidence_stats_rejected_without_mutating_input(self):
+        self.a.update(status='submitted',score=1,max_score=1,grading_basis='simulated_rubric',submitted_at='2026-10-01T01:00:00Z')
+        quiz=self.d['quiz']
+        quiz['questions'].append(dict(quiz['questions'][0],id='q2',prompt='变式'))
+        quiz['question_order'].append('q2')
+        b=dict(self.a,id='b',question_id='q2',delayed_variant=True,submitted_at='2026-10-02T01:00:00Z')
+        self.d['attempts'].append(b)
+        self.d['topics'][0].update(
+            mastery='mastered',
+            evidence_attempt_ids=['a','b'],
+            independent_success_count=2,
+            delayed_success_count=1,
+            last_independent_success_at='2026-10-02T01:00:00+00:00',
+            last_delayed_test_at='2026-10-02T01:00:00+00:00',
+        )
+        valid_before=deepcopy(self.d)
+        validate(self.d)
+        self.assertEqual(self.d,valid_before)
+
+        self.d['topics'][0]['independent_success_count']=1
+        bad_count=deepcopy(self.d)
+        self.reject()
+        self.assertEqual(self.d,bad_count)
+
+        self.d['topics'][0]['independent_success_count']=2
+        self.d['topics'][0]['last_delayed_test_at']='2026-10-01T01:00:00+00:00'
+        bad_date=deepcopy(self.d)
+        self.reject()
+        self.assertEqual(self.d,bad_date)

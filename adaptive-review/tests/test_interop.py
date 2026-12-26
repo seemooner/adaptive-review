@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import convert_sheet as cs  # noqa: E402
 import merge_progress as mp  # noqa: E402
 import mobile_backup as mb  # noqa: E402
-from test_mobile_backup import demo_draft as mobile_demo_draft  # noqa: E402
+from test_mobile_backup import demo_draft as mobile_demo_draft, demo_graded_round2 as mobile_demo_graded  # noqa: E402
 from test_progress import sample, validate  # noqa: E402
 
 
@@ -152,6 +152,158 @@ class InteropTests(unittest.TestCase):
         merged = mp.merge(doc1, doc2)
         self.assertEqual(merged["quick_notes"], ["来自手机的备注"])
         self.assertEqual(len(merged["attempts"]), 3)
+
+    def test_merge_does_not_revive_revoked_mastery_or_evidence(self):
+        base = sample()
+        quiz = base["quiz"]
+        quiz["questions"].append(dict(quiz["questions"][0], id="q2", prompt="变式"))
+        quiz["question_order"].append("q2")
+        base["attempts"][0].update(
+            status="submitted",
+            score=1,
+            max_score=1,
+            grading_basis="simulated_rubric",
+            submitted_at="2026-10-01T01:00:00Z",
+        )
+        base["attempts"].append(
+            dict(
+                base["attempts"][0],
+                id="b",
+                question_id="q2",
+                delayed_variant=True,
+                submitted_at="2026-10-02T01:00:00Z",
+            )
+        )
+        left = deepcopy(base)
+        left["topics"][0].update(
+            mastery="mastered",
+            evidence_attempt_ids=["a", "b"],
+            independent_success_count=2,
+            delayed_success_count=1,
+        )
+
+        # Case 1: revoked b -> proficient with ["a"]
+        revoked_prof = deepcopy(base)
+        revoked_prof["topics"][0].update(
+            mastery="proficient",
+            evidence_attempt_ids=["a"],
+            independent_success_count=1,
+            delayed_success_count=0,
+        )
+        for p in (mp.plan_merge(left, revoked_prof), mp.plan_merge(revoked_prof, left)):
+            self.assertIsNone(p["merged"])
+            codes = {c["code"] for c in p["conflicts"]}
+            self.assertIn("evidence_conflict", codes)
+            self.assertIn("mastery_conflict", codes)
+
+        # Case 2: revoked all -> developing with []
+        revoked_dev = deepcopy(base)
+        revoked_dev["topics"][0].update(
+            mastery="developing",
+            evidence_attempt_ids=[],
+            independent_success_count=0,
+            delayed_success_count=0,
+        )
+        for p in (mp.plan_merge(left, revoked_dev), mp.plan_merge(revoked_dev, left)):
+            self.assertIsNone(p["merged"])
+            codes = {c["code"] for c in p["conflicts"]}
+            self.assertIn("evidence_conflict", codes)
+            self.assertIn("mastery_conflict", codes)
+
+    def test_merge_same_attempts_mastery_divergence_conflicts(self):
+        left = sample()
+        left["attempts"][0].update(
+            status="submitted",
+            score=0,
+            max_score=1,
+            grading_basis="simulated_rubric",
+            submitted_at="2026-10-01T01:00:00Z",
+        )
+        left["topics"][0]["mastery"] = "weak"
+        right = deepcopy(left)
+        right["topics"][0]["mastery"] = "developing"
+
+        for p in (mp.plan_merge(left, right), mp.plan_merge(right, left)):
+            self.assertIsNone(p["merged"])
+            self.assertEqual([c["code"] for c in p["conflicts"]], ["mastery_conflict"])
+
+    def test_merge_fast_forward_new_delayed_variant_updates_stats_idempotently(self):
+        left = sample()
+        quiz = left["quiz"]
+        quiz["questions"].append(dict(quiz["questions"][0], id="q2", prompt="变式"))
+        quiz["question_order"].append("q2")
+        left["attempts"][0].update(
+            status="submitted",
+            score=1,
+            max_score=1,
+            grading_basis="simulated_rubric",
+            submitted_at="2026-10-01T01:00:00Z",
+        )
+        left["topics"][0].update(
+            mastery="proficient",
+            evidence_attempt_ids=["a"],
+            independent_success_count=1,
+            delayed_success_count=0,
+            last_independent_success_at="2026-10-01T01:00:00+00:00",
+            last_delayed_test_at=None,
+        )
+
+        right = deepcopy(left)
+        right["attempts"].append(
+            dict(
+                right["attempts"][0],
+                id="b",
+                question_id="q2",
+                delayed_variant=True,
+                submitted_at="2026-10-02T01:00:00Z",
+            )
+        )
+        right["topics"][0].update(
+            mastery="mastered",
+            evidence_attempt_ids=["a", "b"],
+            independent_success_count=2,
+            delayed_success_count=1,
+            last_independent_success_at="2026-10-02T01:00:00+00:00",
+            last_delayed_test_at="2026-10-02T01:00:00+00:00",
+        )
+
+        merged = mp.merge(left, right)
+        topic = merged["topics"][0]
+        self.assertEqual(topic["mastery"], "mastered")
+        self.assertEqual(topic["evidence_attempt_ids"], ["a", "b"])
+        self.assertEqual(topic["independent_success_count"], 2)
+        self.assertEqual(topic["delayed_success_count"], 1)
+        self.assertEqual(topic["last_delayed_test_at"], "2026-10-02T01:00:00+00:00")
+
+        merged_again = mp.merge(merged, right)
+        self.assertEqual(merged_again["topics"][0], topic)
+        self.assertEqual(len(merged_again["attempts"]), 2)
+
+    def test_mobile_backup_bridge_reimport_is_idempotent(self):
+        parts = mb.dump_backup(mobile_demo_graded(), max_questions_per_part=2)
+        raw1 = cs.mobile_backup_to_progress(mb.restore_backup([parts[1], parts[0]]))
+        raw2 = cs.mobile_backup_to_progress(mb.restore_backup([parts[0], parts[1]]))
+        merged_raw = mp.merge(raw1, raw2)
+        self.assertEqual(len(merged_raw["attempts"]), 6)
+        self.assertEqual(sum(a["score"] for a in merged_raw["attempts"]), 18)
+
+        ev_doc = deepcopy(merged_raw)
+        ev_doc["topics"][0].update(
+            mastery="proficient",
+            evidence_attempt_ids=["R1-DEMO-Q2", "R1-DEMO-Q3"],
+            independent_success_count=2,
+            delayed_success_count=0,
+            last_independent_success_at="2026-12-23T12:00:00+00:00",
+        )
+        validate(ev_doc)
+        plan = mp.plan_merge(ev_doc, deepcopy(ev_doc))
+        self.assertEqual(plan["conflicts"], [])
+        self.assertTrue(plan["duplicates"])
+        remerged = plan["merged"]
+        self.assertEqual(len(remerged["attempts"]), 6)
+        self.assertEqual(sum(a["score"] for a in remerged["attempts"]), 18)
+        self.assertEqual(remerged["topics"][0]["independent_success_count"], 2)
+        self.assertEqual(remerged["topics"][0]["delayed_success_count"], 0)
 
     def test_cli_preview_writes_no_file(self):
         base = sample()

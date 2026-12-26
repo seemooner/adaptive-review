@@ -140,3 +140,44 @@ class Regression(unittest.TestCase):
         bad_corr['schema_version']='1.1'
         bad_corr['corrections']=[{'reason':'obj'}]
         self.assertRaises(ValueError,migrate,bad_corr)
+
+    def test_migrate_preserves_graded_revealed_history_and_notes(self):
+        self.d['schema_version']='1.1'
+        for k in ['interaction_mode','strategy','feedback_mode','sprint_level']:
+            self.d['meta'].pop(k)
+        self.a.update(
+            status='submitted',
+            original_answer='原答1',
+            hint_level=4,
+            answer_revealed=True,
+            score=0,
+            max_score=1,
+            grading_basis='simulated_rubric',
+            submitted_at='2026-10-01T01:00:00Z',
+        )
+        retry=dict(
+            self.a,
+            id='a_r2',
+            round=2,
+            status='retested',
+            original_answer='原答2',
+            hint_level=0,
+            answer_revealed=False,
+            score=1,
+            max_score=1,
+            submitted_at='2026-10-02T01:00:00Z',
+        )
+        self.d['attempts'].append(retry)
+        self.d['corrections']=['人工备注：复核待确认']
+        self.t.update(mastery='developing',evidence_attempt_ids=['a_r2'])
+        before=deepcopy(self.d)
+
+        migrated=migrate(self.d)
+        self.assertEqual(self.d,before)
+        self.assertEqual(migrated['schema_version'],'1.2')
+        self.assertEqual(migrated['attempts'],before['attempts'])
+        self.assertEqual(migrated['legacy_notes'],['人工备注：复核待确认'])
+        self.assertEqual(migrated['corrections'],[])
+        self.assertEqual(migrated['topics'][0]['mastery'],'developing')
+        self.assertIsNone(migrated['quiz']['state'])
+        self.assertRaises(ValueError,migrate,migrated)

@@ -1,0 +1,70 @@
+{
+  "case": "04-concurrent-revision-conflict",
+  "description": "合并时出现同 revision_id 不同内容，或同一 supersedes 前序分叉出两条互冲突修订，必须保留双方并暂停晋级。",
+  "schema_target": "1.3-draft",
+  "left": {
+    "grading_revisions": [
+      {
+        "revision_id": "rev-a1-1",
+        "attempt_id": "a1",
+        "supersedes": null,
+        "rubric_version": "r-v1",
+        "eval_source": "model_single",
+        "grading_status": "provisional",
+        "score": 2,
+        "max_score": 2,
+        "reason": "初评",
+        "recorded_at": "2026-10-01T01:00:00Z"
+      },
+      {
+        "revision_id": "rev-a1-2-left",
+        "attempt_id": "a1",
+        "supersedes": "rev-a1-1",
+        "rubric_version": "r-v1",
+        "eval_source": "human_verified",
+        "grading_status": "verified",
+        "score": 1,
+        "max_score": 2,
+        "reason": "左侧端复核扣 1 分",
+        "recorded_at": "2026-10-02T09:00:00Z"
+      }
+    ]
+  },
+  "right": {
+    "grading_revisions": [
+      {
+        "revision_id": "rev-a1-1",
+        "attempt_id": "a1",
+        "supersedes": null,
+        "rubric_version": "r-v1",
+        "eval_source": "model_single",
+        "grading_status": "provisional",
+        "score": 2,
+        "max_score": 2,
+        "reason": "初评",
+        "recorded_at": "2026-10-01T01:00:00Z"
+      },
+      {
+        "revision_id": "rev-a1-2-right",
+        "attempt_id": "a1",
+        "supersedes": "rev-a1-1",
+        "rubric_version": "r-v1",
+        "eval_source": "deterministic",
+        "grading_status": "verified",
+        "score": 2,
+        "max_score": 2,
+        "reason": "右侧端重评满分",
+        "recorded_at": "2026-10-02T10:00:00Z"
+      }
+    ]
+  },
+  "expected": {
+    "merged": null,
+    "conflict_code": "revision_conflict",
+    "preserve_both": true,
+    "pick_winner_by_timestamp_or_score": false,
+    "progression_paused": true,
+    "topic_grading_status": "disputed",
+    "reason": "两条修订共享同一 supersedes（rev-a1-1）形成分叉，必须 fail-closed 保留双方并暂停该考点晋级，等待人工仲裁。"
+  }
+}
