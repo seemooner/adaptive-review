@@ -7,7 +7,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 ASSETS = Path(__file__).resolve().parents[1] / "assets"
 SCHEMA = json.loads((ASSETS / "ui-schema.json").read_text(encoding="utf-8"))
-TEMPLATE_PATH = ASSETS / "ui" / "template.html.in"
+TEMPLATE_PATH = ASSETS / "ui" / "template.html"
 V = Draft202012Validator(SCHEMA, format_checker=FormatChecker())
 FORBIDDEN_FORMAL_KEYS = frozenset(("key", "why", "back", "reference_answer", "answer_key"))
 
