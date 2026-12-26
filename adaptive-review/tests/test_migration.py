@@ -65,6 +65,21 @@ class Regression(unittest.TestCase):
         self.assertEqual(convert(s,'course','s1')['attempts'][0]['status'],'pending')
         item['key']='a'
         self.assertRaises(ValueError,convert,s,'course','s1')
+    def test_snapshot_history_must_use_integer_rounds_and_real_receipts(self):
+        from convert_sheet import convert
+        item = dict(id="q", text="x", chapter="unit", points=2)
+        data = dict(id="paper", title="quiz", kind="answer-sheet", items=[item],
+                    revision=1, target=1, rules="partial")
+        receipt = dict(id="r1", at=self.now)
+        first = dict(round=1, receipt=receipt, answers={"q0": "原答"})
+        sheet = dict(format="adaptive-ui-1.2", data=data, state="draft", current=0,
+                     order=[0], round=2, history=[first], receipt=None, answers={})
+        self.assertEqual(convert(sheet, "course", "s")["attempts"][0]["original_answer"], "原答")
+        for entry in (None, dict(first, round=True), dict(first, receipt={}),
+                      dict(first, receipt=dict(receipt, id="  ")), dict(first, answers=[])):
+            with self.subTest(entry=entry), self.assertRaises(ValueError):
+                convert(dict(sheet, history=[entry]), "course", "s")
+
     def test_stale_draft(self):
         self.q.update(state='draft',current_round=2)
         self.bad()

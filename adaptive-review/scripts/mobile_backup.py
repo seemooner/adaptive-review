@@ -212,6 +212,11 @@ def _validate_question(q: dict, state: str) -> None:
             raise BackupConflictError("invalid_format", f"Invalid feedback for {qid}")
 
 
+def validate_backup(doc: dict) -> None:
+    """Check the 1.2 mobile document before serialization or conversion."""
+    _validate_doc(doc)
+
+
 def _validate_doc(doc: dict) -> None:
     if not isinstance(doc, dict):
         raise BackupConflictError("invalid_format", "Backup payload must be a dict")
@@ -305,6 +310,10 @@ def _validate_doc(doc: dict) -> None:
         answers = h.get("answers")
         if not isinstance(answers, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in answers.items()):
             raise BackupConflictError("invalid_format", f"History round {hr} has invalid answers")
+        for field in ("statuses", "scores", "max_scores", "grading_bases", "hint_levels", "answer_revealed"):
+            entries = h.get(field)
+            if entries is not None and (not isinstance(entries, dict) or not entries.keys() <= answers.keys()):
+                raise BackupConflictError("invalid_format", f"Invalid history {field} in round {hr}")
         scores = h.get("scores") or {}
         max_scores = h.get("max_scores") or {}
         statuses = h.get("statuses") or {}
@@ -430,7 +439,7 @@ def _render_meta(doc: dict) -> list[str]:
 
 def format_short_card(doc: dict) -> str:
     """Format a plain-text short-line continuation card without tables, questions, or answers."""
-    _validate_doc(doc)
+    validate_backup(doc)
     cursor = doc.get("cursor_question_id") or "无"
     target = doc.get("target") or "未设"
     tasks = doc.get("unfinished_tasks") or []
@@ -455,7 +464,7 @@ def dump_backup(
     max_chars_per_part: int | None = None,
 ) -> list[str]:
     """Validate and serialize a backup dict into one or more plain-text short-line parts."""
-    _validate_doc(doc)
+    validate_backup(doc)
     if max_questions_per_part is not None and max_questions_per_part < 1:
         raise BackupConflictError("invalid_format", "max_questions_per_part must be >= 1")
     if max_chars_per_part is not None and max_chars_per_part < 1:
@@ -856,7 +865,7 @@ def reassemble_parts(parts: list[str]) -> dict:
         "questions": ordered_questions,
         "history": sorted(history, key=lambda item: item["round"]),
     }
-    _validate_doc(doc)
+    validate_backup(doc)
     return doc
 
 

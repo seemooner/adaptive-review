@@ -3,9 +3,15 @@ import argparse
 import json
 import sys
 from copy import deepcopy
-from evidence import MASTERY_RANK, collect_exposed, recompute_topic_state
+from evidence import (
+    MASTERY_RANK,
+    collect_exposed,
+    evaluate_topic_evidence,
+    recompute_topic_state,
+)
 from validate_progress import check, date, ensure_utf8_stdio, load, run, save, validate
 
+SCORING_FIELDS = ("rubric_version", "public_rules", "target_points")
 STATE_RANK = {None: 0, "draft": 1, "paused": 1, "pending": 2, "graded": 3, "archived": 4}
 FREE_LIST_FIELDS = ("quick_notes", "unfinished_tasks", "wrong_question_ids", "legacy_notes", "corrections")
 
@@ -24,6 +30,23 @@ def _dedup_list(left_items, right_items):
             out.append(deepcopy(item))
             added += 1
     return out, added, dups
+
+
+def _has_new_support(topic, attempts, questions, exposed, other_ids):
+    """A shared old success cannot settle a new disagreement about mastery."""
+    level = topic["mastery"]
+    if level in ("proficient", "mastered"):
+        ev = evaluate_topic_evidence(topic, attempts, questions, exposed)
+        required = ev["delayed"] if level == "mastered" else ev["good"]
+        return any(aid not in other_ids for _, _, _, aid in required)
+    # Lower levels can reflect an unsuccessful answer, but not an ungraded one.
+    return any(
+        aid not in other_ids
+        and a["status"] in ("submitted", "retested")
+        and not a.get("invalidated")
+        and topic["id"] in questions[a["question_id"]]["topic_ids"]
+        for aid, a in attempts.items()
+    )
 
 
 def plan_merge(left, right):
@@ -86,6 +109,10 @@ def plan_merge(left, right):
                 or lq["question_order"] != rq["question_order"]
                 or lq["questions"] != rq["questions"]
                 or lq["feedback_mode"] != rq["feedback_mode"]
+                or any(
+                    k in lq and k in rq and lq[k] != rq[k]
+                    for k in SCORING_FIELDS
+                )
             ):
                 conflicts.append(
                     dict(
@@ -116,6 +143,10 @@ def plan_merge(left, right):
                 merged_quizzes[qid] = deepcopy(rq)
             else:
                 merged_quizzes[qid] = deepcopy(lq)
+            # Older archives may omit optional metadata. Keep the known value.
+            for field in SCORING_FIELDS:
+                if field in lq or field in rq:
+                    merged_quizzes[qid][field] = lq.get(field, rq.get(field))
             if lq == rq:
                 duplicates.append(dict(kind="quiz", id=qid))
 
@@ -181,8 +212,10 @@ def plan_merge(left, right):
             added["attempts"].append(cp["id"])
 
     # Merge topics by id (never pick mastery or scores by updated_at or blind rank max).
-    l_attempt_ids = {a["id"] for a in l_doc["attempts"]}
-    r_attempt_ids = {a["id"] for a in r_doc["attempts"]}
+    l_attempts = {a["id"]: a for a in l_doc["attempts"]}
+    r_attempts = {a["id"]: a for a in r_doc["attempts"]}
+    l_exposed = collect_exposed(l_attempts.values())
+    r_exposed = collect_exposed(r_attempts.values())
     l_questions_by_id = {q["id"]: q for qz in l_all.values() for q in qz["questions"]}
     r_questions_by_id = {q["id"]: q for qz in r_all.values() for q in qz["questions"]}
     topics_by_id = {t["id"]: deepcopy(t) for t in l_doc["topics"]}
@@ -207,8 +240,8 @@ def plan_merge(left, right):
                 )
         l_ev = list(lt.get("evidence_attempt_ids") or [])
         r_ev = list(rt.get("evidence_attempt_ids") or [])
-        l_shared_ev = {aid for aid in l_ev if aid in r_attempt_ids}
-        r_shared_ev = {aid for aid in r_ev if aid in l_attempt_ids}
+        l_shared_ev = {aid for aid in l_ev if aid in r_attempts}
+        r_shared_ev = {aid for aid in r_ev if aid in l_attempts}
         if l_shared_ev != r_shared_ev:
             conflicts.append(
                 dict(
@@ -219,27 +252,14 @@ def plan_merge(left, right):
                 )
             )
         if lt["mastery"] != rt["mastery"]:
-            if MASTERY_RANK.get(rt["mastery"], 0) > MASTERY_RANK.get(lt["mastery"], 0):
-                hi_t, hi_ev, hi_doc, hi_qmap, lo_ids = rt, r_ev, r_doc, r_questions_by_id, l_attempt_ids
+            if MASTERY_RANK[rt["mastery"]] > MASTERY_RANK[lt["mastery"]]:
+                higher = rt
+                supported = _has_new_support(rt, r_attempts, r_questions_by_id, r_exposed, l_attempts)
             else:
-                hi_t, hi_ev, hi_doc, hi_qmap, lo_ids = lt, l_ev, l_doc, l_questions_by_id, r_attempt_ids
-            hi_m = hi_t["mastery"]
-            if hi_m in ("proficient", "mastered"):
-                has_new_progress = bool([aid for aid in hi_ev if aid not in lo_ids])
-            elif hi_m in ("weak", "developing"):
-                has_new_progress = bool(
-                    [
-                        a
-                        for a in hi_doc["attempts"]
-                        if a["id"] not in lo_ids
-                        and a["status"] != "draft"
-                        and tid in hi_qmap[a["question_id"]]["topic_ids"]
-                    ]
-                )
-            else:
-                has_new_progress = False
-            if has_new_progress:
-                lt["mastery"] = hi_m
+                higher = lt
+                supported = _has_new_support(lt, l_attempts, l_questions_by_id, l_exposed, r_attempts)
+            if supported:
+                lt["mastery"] = higher["mastery"]
             else:
                 conflicts.append(
                     dict(
@@ -300,9 +320,8 @@ def plan_merge(left, right):
     elif active_quiz_id == r_active_id and active_quiz_id != l_active_id:
         result["cursor_question_id"] = r_doc.get("cursor_question_id")
         result["next_action"] = r_doc["next_action"]
-    elif result.get("cursor_question_id") not in merged_quiz["question_order"]:
-        rc = r_doc.get("cursor_question_id")
-        result["cursor_question_id"] = rc if rc in merged_quiz["question_order"] else merged_quiz["question_order"][0]
+    # Otherwise the validated left cursor (including an explicit pause with no
+    # question selected) still belongs to the same, unchanged question order.
 
     validated = validate(result)
     return {"added": added, "duplicates": duplicates, "conflicts": [], "merged": validated}
