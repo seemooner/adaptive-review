@@ -3,11 +3,10 @@ import argparse
 import json
 import sys
 from copy import deepcopy
-from datetime import timedelta
+from evidence import MASTERY_RANK, collect_exposed, recompute_topic_state
 from validate_progress import check, date, ensure_utf8_stdio, load, run, save, validate
 
 STATE_RANK = {None: 0, "draft": 1, "paused": 1, "pending": 2, "graded": 3, "archived": 4}
-MASTERY_RANK = {"untested": 0, "weak": 1, "developing": 2, "proficient": 3, "mastered": 4}
 FREE_LIST_FIELDS = ("quick_notes", "unfinished_tasks", "wrong_question_ids", "legacy_notes", "corrections")
 
 
@@ -25,42 +24,6 @@ def _dedup_list(left_items, right_items):
             out.append(deepcopy(item))
             added += 1
     return out, added, dups
-
-
-def _recompute_topic_evidence(topic, attempts_by_id, questions_by_id, exposed):
-    good = []
-    for aid in topic.get("evidence_attempt_ids", []):
-        a = attempts_by_id.get(aid)
-        if (
-            not a
-            or topic["id"] not in questions_by_id[a["question_id"]]["topic_ids"]
-            or a["status"] not in ("submitted", "retested")
-            or a.get("invalidated")
-        ):
-            continue
-        max_score = a.get("max_score")
-        score = a.get("score")
-        if (
-            not any(q == a["question_id"] and r <= a["round"] for q, r in exposed)
-            and a["hint_level"] == 0
-            and isinstance(max_score, (int, float))
-            and not isinstance(max_score, bool)
-            and max_score > 0
-            and isinstance(score, (int, float))
-            and not isinstance(score, bool)
-            and score == max_score
-            and a["original_answer"].strip()
-        ):
-            good.append((date(a["submitted_at"]), a["question_id"], a.get("delayed_variant", False)))
-    delayed = [b for b in good if b[2] and any(b[0] - a[0] >= timedelta(days=1) and a[1] != b[1] for a in good)]
-    if "independent_success_count" in topic:
-        topic["independent_success_count"] = len(good)
-    if "delayed_success_count" in topic:
-        topic["delayed_success_count"] = len(delayed)
-    if "last_independent_success_at" in topic:
-        topic["last_independent_success_at"] = max((b[0] for b in good), default=None).isoformat() if good else None
-    if "last_delayed_test_at" in topic:
-        topic["last_delayed_test_at"] = max((b[0] for b in delayed), default=None).isoformat() if delayed else None
 
 
 def plan_merge(left, right):
@@ -217,7 +180,11 @@ def plan_merge(left, right):
             by_key[key] = cp
             added["attempts"].append(cp["id"])
 
-    # Merge topics by id (never pick mastery or scores by updated_at).
+    # Merge topics by id (never pick mastery or scores by updated_at or blind rank max).
+    l_attempt_ids = {a["id"] for a in l_doc["attempts"]}
+    r_attempt_ids = {a["id"] for a in r_doc["attempts"]}
+    l_questions_by_id = {q["id"]: q for qz in l_all.values() for q in qz["questions"]}
+    r_questions_by_id = {q["id"]: q for qz in r_all.values() for q in qz["questions"]}
     topics_by_id = {t["id"]: deepcopy(t) for t in l_doc["topics"]}
     topic_order = [t["id"] for t in l_doc["topics"]]
     for rt in r_doc["topics"]:
@@ -238,11 +205,53 @@ def plan_merge(left, right):
                         right=rt.get(field),
                     )
                 )
+        l_ev = list(lt.get("evidence_attempt_ids") or [])
+        r_ev = list(rt.get("evidence_attempt_ids") or [])
+        l_shared_ev = {aid for aid in l_ev if aid in r_attempt_ids}
+        r_shared_ev = {aid for aid in r_ev if aid in l_attempt_ids}
+        if l_shared_ev != r_shared_ev:
+            conflicts.append(
+                dict(
+                    code="evidence_conflict",
+                    message=f"知识点证据冲突: {tid}",
+                    left=l_ev,
+                    right=r_ev,
+                )
+            )
+        if lt["mastery"] != rt["mastery"]:
+            if MASTERY_RANK.get(rt["mastery"], 0) > MASTERY_RANK.get(lt["mastery"], 0):
+                hi_t, hi_ev, hi_doc, hi_qmap, lo_ids = rt, r_ev, r_doc, r_questions_by_id, l_attempt_ids
+            else:
+                hi_t, hi_ev, hi_doc, hi_qmap, lo_ids = lt, l_ev, l_doc, l_questions_by_id, r_attempt_ids
+            hi_m = hi_t["mastery"]
+            if hi_m in ("proficient", "mastered"):
+                has_new_progress = bool([aid for aid in hi_ev if aid not in lo_ids])
+            elif hi_m in ("weak", "developing"):
+                has_new_progress = bool(
+                    [
+                        a
+                        for a in hi_doc["attempts"]
+                        if a["id"] not in lo_ids
+                        and a["status"] != "draft"
+                        and tid in hi_qmap[a["question_id"]]["topic_ids"]
+                    ]
+                )
+            else:
+                has_new_progress = False
+            if has_new_progress:
+                lt["mastery"] = hi_m
+            else:
+                conflicts.append(
+                    dict(
+                        code="mastery_conflict",
+                        message=f"知识点掌握度冲突: {tid}",
+                        left=lt["mastery"],
+                        right=rt["mastery"],
+                    )
+                )
         ev, _, _ = _dedup_list(lt.get("evidence_attempt_ids"), rt.get("evidence_attempt_ids"))
         if ev or "evidence_attempt_ids" in lt or "evidence_attempt_ids" in rt:
             lt["evidence_attempt_ids"] = ev
-        if MASTERY_RANK.get(rt["mastery"], 0) > MASTERY_RANK.get(lt["mastery"], 0):
-            lt["mastery"] = rt["mastery"]
         for opt in ("independent_success_count", "delayed_success_count", "last_independent_success_at", "last_delayed_test_at"):
             if opt in rt and opt not in lt:
                 lt[opt] = rt[opt]
@@ -252,12 +261,24 @@ def plan_merge(left, right):
 
     questions_by_id = {q["id"]: q for qz in merged_history + ([merged_quiz] if merged_quiz else []) for q in qz["questions"]}
     attempts_by_id = {a["id"]: a for a in merged_attempts}
-    exposed = {(a["question_id"], a["round"]) for a in merged_attempts if a["answer_revealed"]}
+    exposed = collect_exposed(merged_attempts)
     merged_topics = []
     for tid in topic_order:
         t = topics_by_id[tid]
-        _recompute_topic_evidence(t, attempts_by_id, questions_by_id, exposed)
+        ev = recompute_topic_state(t, attempts_by_id, questions_by_id, exposed)
+        if ev["invalid_refs"] or MASTERY_RANK[t["mastery"]] > MASTERY_RANK[ev["max_supported_mastery"]]:
+            conflicts.append(
+                dict(
+                    code="mastery_evidence_conflict",
+                    message=f"合并后有效证据不支持当前掌握度: {tid}",
+                    left=t["mastery"],
+                    right=ev["max_supported_mastery"],
+                )
+            )
         merged_topics.append(t)
+
+    if conflicts:
+        return {"added": added, "duplicates": duplicates, "conflicts": conflicts, "merged": None}
 
     result = deepcopy(l_doc)
     result["meta"] = merged_meta

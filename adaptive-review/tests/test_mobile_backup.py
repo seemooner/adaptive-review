@@ -240,6 +240,24 @@ class MobileBackupTests(unittest.TestCase):
         self.assertEqual(restored["questions"][0]["answer"], "B")
         self.assertEqual(restored["questions"][0]["score"], 2)
 
+    def test_graded_multipart_reimport_is_idempotent(self):
+        doc = demo_graded_round2()
+        parts = mb.dump_backup(doc, max_questions_per_part=2)
+        self.assertEqual(len(parts), 2)
+        first = mb.restore_backup([parts[1], parts[0]])
+        second = mb.restore_backup([parts[0], parts[1]], current=copy.deepcopy(first))
+        self.assertEqual(second["round"], first["round"])
+        self.assertEqual(second["state"], first["state"])
+        self.assertEqual(second["submission_id"], first["submission_id"])
+        self.assertEqual(second["history"], first["history"])
+        self.assertEqual(
+            [q["score"] for q in second["questions"]],
+            [q["score"] for q in first["questions"]],
+        )
+        # Re-importing the exact same restored snapshot stays identical.
+        third = mb.restore_backup(parts, current=copy.deepcopy(second))
+        self.assertEqual(third, second)
+
     def test_graded_score_tampering_and_state_downgrade_pause(self):
         graded = demo_graded_round2()
         current = copy.deepcopy(graded)
