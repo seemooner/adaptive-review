@@ -2,10 +2,20 @@
 import json, sys
 from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
-from evidence import collect_exposed, parse_iso_datetime, validate_topic_evidence
+from evidence import (
+    check_grading_flags,
+    collect_exposed,
+    collect_exposure_map,
+    parse_iso_datetime,
+    resolve_grading_revisions,
+    validate_topic_evidence,
+)
 
-SCHEMA = json.loads((Path(__file__).resolve().parents[1]/'assets/progress-schema.json').read_text('utf8'))
+ASSETS = Path(__file__).resolve().parents[1] / 'assets'
+SCHEMA = json.loads((ASSETS / 'progress-schema.json').read_text('utf8'))
 V = Draft202012Validator(SCHEMA, format_checker=FormatChecker())
+SCHEMA_1_3 = json.loads((ASSETS / 'progress-schema-1.3.json').read_text('utf8'))
+V_1_3 = Draft202012Validator(SCHEMA_1_3, format_checker=FormatChecker())
 
 def check(ok, message):
     if not ok:
@@ -34,7 +44,15 @@ def date(s):
     return parse_iso_datetime(s)
 
 def validate(d):
-    error=next(V.iter_errors(d),None)
+    check(isinstance(d, dict), '结构或字段错误 [] / type')
+    ver = d.get('schema_version')
+    if ver == '1.2':
+        validator = V
+    elif ver == '1.3':
+        validator = V_1_3
+    else:
+        raise ValueError("结构或字段错误 ['schema_version'] / const")
+    error=next(validator.iter_errors(d),None)
     if error:
         raise ValueError('结构或字段错误 '+str(list(error.absolute_path))+' / '+str(error.validator))
     topics=distinct(d['topics'])
@@ -59,9 +77,13 @@ def validate(d):
         key=(a['question_id'],a['round'])
         check(key not in seen and key[0] in questions,'重复轮次或题号缺失')
         seen.add(key)
-        check((a['hint_level']==4)==a['answer_revealed'],'揭题标志不符')
+        if ver == '1.2':
+            check((a['hint_level']==4)==a['answer_revealed'],'揭题标志不符')
         if a['status']=='draft':
             check(active and key[0] in active['question_order'],'草稿不在当前题组')
+        if ver == "1.3":
+            check_grading_flags(a.get('eval_source'), a.get('grading_status'),
+                                a['answer_revealed'], a['exposure_phase'])
         score=a.get('score')
         if score is not None:
             check(0<=score<=questions[key[0]]['points']==a.get('max_score'),'分数越界')
@@ -102,10 +124,33 @@ def validate(d):
             check(all(a['status'] in allowed for a in records),'题组与作答状态冲突')
         elif quiz['feedback_mode']=='formal':
             check(not quiz.get('submission_id') and all(a['status']=='draft' for a in records),'正式草稿不可提前评分')
-    exposed=collect_exposed(attempts.values())
-    for t in topics.values():
-        check(set(t.get('prerequisites',[]))<=topics.keys(),'前置考点不存在')
-        validate_topic_evidence(t,attempts,questions,exposed)
+    if ver == '1.3':
+        revisions = d.get('grading_revisions')
+        resolved = resolve_grading_revisions(revisions, attempts, questions)
+        frozen = {q['id']: quiz.get('rubric_version') for quiz in quizzes for q in quiz['questions']}
+        for rev in revisions or []:
+            version = frozen[attempts[rev['attempt_id']]['question_id']]
+            if version is not None and rev.get('rubric_version') is not None:
+                check(rev['rubric_version'] == version, '修订与冻结评分版本不符')
+        for aid, active_rev in resolved['active_by_attempt'].items():
+            a = attempts[aid]
+            check(
+                a.get('score') == active_rev['score']
+                and a.get('max_score') == active_rev['max_score']
+                and a.get('eval_source') == active_rev['eval_source']
+                and a.get('grading_status') == active_rev['grading_status']
+                and (active_rev.get('grading_basis') is None or a.get('grading_basis') == active_rev['grading_basis']),
+                '作答快照与生效评分修订不一致',
+            )
+        exposed = collect_exposure_map(attempts.values(), schema_version='1.3')
+        for t in topics.values():
+            check(set(t.get('prerequisites',[]))<=topics.keys(),'前置考点不存在')
+            validate_topic_evidence(t,attempts,questions,exposed,revisions=revisions,schema_version='1.3')
+    else:
+        exposed=collect_exposed(attempts.values())
+        for t in topics.values():
+            check(set(t.get('prerequisites',[]))<=topics.keys(),'前置考点不存在')
+            validate_topic_evidence(t,attempts,questions,exposed)
     return d
 
 def ensure_utf8_stdio():

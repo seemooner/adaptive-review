@@ -100,6 +100,24 @@ const receipt={id:'a',at};
   const vp=vm.runInNewContext(js.slice(js.indexOf('function validateProgress('),js.indexOf('function validateSheet('))+';validateProgress');
   assert.throws(()=>vp({meta:{target_score_rate:0.8,completed_unit_ids:[]},quiz:'bad',quiz_history:[],attempts:[]}));
   assert.throws(()=>vp({meta:{target_score_rate:0.8,completed_unit_ids:[]},quiz:null,quiz_history:[null],attempts:[]}));
+  const q13={id:'q1',points:2};
+  const grade={score:1,max_score:2,eval_source:'deterministic',grading_status:'verified',grading_basis:'simulated_rubric'};
+  const attempt={...grade,id:'a1',question_id:'q1',round:1,status:'submitted',answer_revealed:false,exposure_phase:'none'};
+  const root={...grade,revision_id:'r1',attempt_id:'a1',supersedes:null,score:2,reason:'first',recorded_at:'2026-12-27T00:00:00Z'};
+  const tail={...root,revision_id:'r2',supersedes:'r1',score:1};
+  const base13={schema_version:'1.3',meta:{target_score_rate:0.8,completed_unit_ids:[]},quiz:{questions:[q13]},quiz_history:[],attempts:[attempt],grading_revisions:[tail,root]};
+  vp(base13);
+  for(const revisions of [
+    [{...root,attempt_id:'missing'}],[{...root,score:3}],[root,{...tail,revision_id:'r1'}],
+    [{...root,score:99,max_score:99}],[tail],[root],[root,tail,{...tail,revision_id:'fork'}],
+    [root,{...tail,supersedes:'r2'}],[root,tail,{...tail,revision_id:'cycle1',supersedes:'cycle2'},{...tail,revision_id:'cycle2',supersedes:'cycle1'}],
+    [root,{...tail,supersedes:null}],[root,{...tail,grading_status:'provisional'}],
+    [{...root,eval_source:'model_single'},tail]
+  ])assert.throws(()=>vp({...base13,grading_revisions:revisions}));
+  for(const changes of [{answer_revealed:true},{eval_source:'model_single'},{grading_status:'bad'},{status:'pending'}])
+    assert.throws(()=>vp({...base13,attempts:[{...attempt,...changes}],grading_revisions:[]}));
+  assert.throws(()=>vp({...base13,attempts:[attempt,{...attempt,id:'a2',round:2}],grading_revisions:[root,{...tail,attempt_id:'a2'}]}));
+  assert.throws(()=>vp({...base13,grading_revisions:'bad'}));
 }
 
 // 6. privacy reminder helper (position-only, no PII echo)

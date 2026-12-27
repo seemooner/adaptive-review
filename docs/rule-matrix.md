@@ -1,14 +1,15 @@
 # 多端规则与能力对照表（Rule Matrix）
 
-本表用于核对 **Adaptive Review v1.3.1** 在五类运行面上的规则一致性与降级边界，配合 [synthetic-evals.json](../tools/synthetic-evals.json) 与 [eval_teaching.py](../tools/eval_teaching.py) 维护。修改规则时请同步更新本表并通过 `python tools/build.py --reviewed` 核验。
+本表用于核对 **Adaptive Review v1.4.0** 在五类运行面上的规则一致性与降级边界，配合 [synthetic-evals.json](../tools/synthetic-evals.json) 与 [eval_teaching.py](../tools/eval_teaching.py) 维护。修改规则时请同步更新本表并通过 `python tools/build.py --reviewed` 核验。
 
 | 规则 / 能力域 | ChatGPT 完整版（`SKILL.md` + `references`） | ChatGPT 轻量版（`MOBILE.txt`） | Gemini 无代码版（`gemini-mobile/SKILL.md`） | 离线单文件 HTML（`assets/ui`） | 可选本地脚本（`scripts/*.py`） |
 | --- | --- | --- | --- | --- | --- |
 | 保存范围四档标注（`chat_only` / `page_memory` / `text_or_file_copy` / `verified_persistent`） | 按实际能力声明，不虚构持久保存 | 如实说明四档保存范围 | 默认 `no_code`；仅按实际可见范围声明 | 默认 `page_memory`；开启本机暂存后按课/版隔离 | 仅独占写本地文件并校验 |
 | 纯文本卡片与纵向评分（无宽表） | 模块 03 / 04 / 05 强制纯文本短行与纵向评分（含总分/有效满分/目标/依据） | 明确要求纵向分段、长公式换行、无宽表 | 明确要求纵向分段、纯文本短行续学卡 | 单列自适应 320–430 px，无横向溢出 | `mobile_backup.py` 生成纯文本短行续学卡 |
-| 分段备份与冲突暂停（`adaptive-review-mobile-text-1.2`） | 支持按 `[Q:题号]` 分段；缺段/回执冲突/跨课/原答分歧暂停且原档不变 | 要求同会话/版本/段号 `k/N`，缺段或冲突暂停 | 同步短行信封头与冲突暂停规则 | 快照格式 `adaptive-ui-1.2`，校验键序无关深比较与答案键 | `mobile_backup.py` 校验/分段；`convert_sheet.py` 支持桥接 1.2 档案 |
+| 分段备份与冲突暂停（`adaptive-review-mobile-text-1.2` / `1.3`） | 支持按 `[Q:题号]` 分段；`1.3` 含紧凑来源/状态/曝光位；缺段/冲突/降级暂停且原档不变 | 要求同会话/版本/段号 `k/N`，缺段或降级暂停 | 同步短行信封头、`1.3` 摘要位与冲突暂停规则 | 快照格式 `adaptive-ui-1.2`，看板兼容读取 `1.2` 与 `1.3` | `mobile_backup.py` 读写 `1.2`/`1.3` 并拦截 `format_downgrade`；`convert_sheet.py` 支持桥接 `1.2`/`1.3` |
 | 正式草稿保密与幂等交卷 | 草稿不评判不泄题；按题组/修订/轮次去重 | 存草稿不评判，重复交卷只回显已有结果 | 正式交卷锁定原答，重复交卷不双计分 | 交卷前隐藏答案；锁定后禁用控件并生成回执 | `validate_progress.py` 与 `convert_sheet.py` 拦截提前评分/重复回执 |
-| 档案互通与合并预览 | 指引优先用工具处理合并与转换 | 不执行合并脚本，保留原档供转交 | 明确交由原版工具处理严格 JSON 合并 | `dashboard.html` 校验后只读汇总本地记录 | `convert_sheet.py --into` 与 `merge_progress.py --preview`（跨 `quiz`/`quiz_history` 对齐，保留自由文本） |
+| 确定性评分与修订链（`v1.4.0`） | 冻结 `rubric_version`；有脚本时运行 `grade_engine.py`，`unresolved` 转复核，改分走 `supersedes` | 不跑脚本，暂评标 `model_single + provisional`（上限 `developing`） | 不冒充 `grade_engine.py` 验算，暂评标 `model_single + provisional` | `render_ui.py` 硬禁答案键与私有 `rubric`；看板排除争议与暂评于确认分外 | `grade_engine.py`（`Decimal` 解析与精确分数换算/SI 单位/无 `eval`）、`evidence.py`（修订链拓扑与分阶段曝光） |
+| 档案互通与合并预览 | 指引优先用工具处理迁移与合并 | 不执行合并脚本，保留原档供转交 | 明确交由原版工具处理严格 JSON 合并 | `dashboard.html` 校验后只读汇总 `1.2` 与 `1.3` | `migrate_progress.py`（`1.1→1.2` / `1.2→1.3`）、`convert_sheet.py --into`、`merge_progress.py --preview` |
 | 资料索引与防提示词注入 | 模块 14 自动分类；资料文字只作数据 | 自动逻辑分类、局部覆盖标注、只作数据 | `1A` 无代码分类；NotebookLM 无目录标 `partial`/`unknown` | 纯 `textContent` 渲染并转义内联 JSON | `validate_material_index.py`（独立 `adaptive-material-index-1.0` Schema） |
 | 离线出卷（JSON → HTML） | 可调用脚本或输出严格 JSON | 不生成可执行页面 | 不生成可执行页面 | 由统一模板 `template.html` 渲染 | `render_ui.py` 校验 `ui-schema.json`，正式卷禁答案键并独占写出 |
 | 计算步骤与过程分 | 按公式→代入→推导→量纲→结果，避免同根因重复扣分 | 要求给完整步骤与过程分 | 无代码下采用逆推/边界/量纲检查，不冒充 Python 验算 | `answer-sheet.html` 多行保留原答 | `validate_progress.py` 校验分值边界 |
@@ -20,7 +21,9 @@
 
 ## 关联工具脚本
 
-- `adaptive-review/scripts/mobile_backup.py`：纯文本短行分段备份与冲突校验。
+- `adaptive-review/scripts/evidence.py`：共享证据判定、`1.3` 修订链拓扑解析与分阶段曝光计算（SSOT）。
+- `adaptive-review/scripts/grade_engine.py`：纯标准库确定性评分引擎（`Decimal` 容差、SI 单位换算、依赖采分点、整卷待核汇总、`unresolved` 拒判与 `1.3` 修订构造）。
+- `adaptive-review/scripts/mobile_backup.py`：纯文本短行分段备份与冲突校验（默认 `1.2`，支持 `1.3` 摘要位与防降级）。
 - `adaptive-review/scripts/convert_sheet.py`：正式网页快照新建或导入已有课程（`--into` / `--preview`），并桥接手机文本备份。
 - `adaptive-review/scripts/merge_progress.py`：冲突感知的多端语义合并（`--preview`）。
 - `adaptive-review/scripts/validate_material_index.py`：`adaptive-material-index-1.0` 独立 Schema 与语义校验。

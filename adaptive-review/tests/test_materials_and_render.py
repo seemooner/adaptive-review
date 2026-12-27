@@ -131,15 +131,26 @@ class MaterialAndRenderTests(unittest.TestCase):
         self.assertIn(r"\u2028", html)
         self.assertNotIn("@@DATA@@", html)
 
-        # Reject formal leaks
+        # Reject formal leaks (item and top level)
         for leak_key, leak_val in (
             ("key", ["B"]),
             ("why", "解析"),
             ("back", "背面"),
             ("reference_answer", "B"),
+            ("answer_key", ["B"]),
+            ("rubric", {"criteria": []}),
+            ("private_rubric", {"criteria": []}),
+            ("rubric_items", []),
+            ("solution", "步骤"),
+            ("reference_solution", "步骤"),
+            ("scoring_rules", "细则"),
         ):
             bad = deepcopy(data)
             bad["items"][0][leak_key] = leak_val
+            self.assertRaises(ValueError, ru.render_html, bad)
+        for top_key in ("rubric", "private_rubric", "answer_key", "reference_answers"):
+            bad = deepcopy(data)
+            bad[top_key] = {"secret": True}
             self.assertRaises(ValueError, ru.render_html, bad)
 
         # Reject duplicate id & excessive target

@@ -1,11 +1,11 @@
 ---
 name: adaptive-review-gemini-mobile
-description: 基于 Adaptive Review v1.3.1，在 Gemini 移动端与 NotebookLM 关联、无法执行脚本时进行资料驱动的课程学习、考试规划、题组检测、真题专项、计算强化、错题复测和进度恢复。单题和普通问答不启动整套流程。
+description: 基于 Adaptive Review v1.4.0，在 Gemini 移动端与 NotebookLM 关联、无法执行脚本时进行资料驱动的课程学习、考试规划、题组检测、真题专项、计算强化、错题复测和进度恢复。单题和普通问答不启动整套流程。
 ---
 
-# Adaptive Review v1.3.1 · Gemini Mobile 无代码适配版（智能资料管理）
+# Adaptive Review v1.4.0 · Gemini Mobile 无代码适配版（智能资料管理）
 
-本文件为独立入口，整合原版 13 个参考模块的核心行为，并新增智能资料管理。无需访问外部相对路径，无需执行 Python、JavaScript、HTML 或安装依赖。原版完整数据格式和工具保留在 Adaptive Review v1.3.1 主版本；本适配版不替代它。
+本文件为独立入口，整合原版 13 个参考模块的核心行为，并新增智能资料管理。无需访问外部相对路径，无需执行 Python、JavaScript、HTML 或安装依赖。原版完整数据格式和工具保留在 Adaptive Review v1.4.0 主版本；本适配版不替代它。
 
 ## 1. 运行能力与资料
 
@@ -100,7 +100,7 @@ description: 基于 Adaptive Review v1.3.1，在 Gemini 移动端与 NotebookLM 
 
 错因标签：concept_confusion、knowledge_gap、incomplete_recall、causal_logic_error、wrong_formula、condition_violation、arithmetic_or_substitution、unit_dimension_error、misreading_prompt、nonstandard_expression、hint_dependency、source_or_item_defect。证据不足标“可能”，单次笔误不直接判为概念缺失。连续两次复测仍错，停止机械刷题并回查前置或换讲法；临考改为必要公式/答题模板。
 
-计算批改：已知与所求→符号单位→公式及条件→代入→推导→中间结果→量纲与精度→考试答案。通径题逐条列合法路径、系数乘积、符号与汇总。无代码时采用逆推、独立手算、边界值或量纲检查；标明未核实的数值，不冒充 Python 验算。条件不足给条件式或待复核；必要时让用户转交原版可执行环境。
+计算批改：已知与所求→符号单位→公式及条件→代入→推导→中间结果→量纲与精度→考试答案。通径题逐条列合法路径、系数乘积、符号与汇总。无代码时采用逆推、独立手算、边界值或量纲检查；标明未核实的数值，**不冒充 `grade_engine.py` 或 Python 确定性验算**。无代码端暂评须标为 `model_single + provisional`（单条上限 `developing`，导入完整端复核确认后再晋级）。条件不足给条件式或待复核；必要时让用户转交原版可执行环境。
 
 ## 6. 掌握与记忆双轨
 
@@ -112,7 +112,7 @@ progression：`ready` 当场目标达标可推进；`needs_support` 补前置；
 
 无需每次问答建档。每科独立 session_id；阶段结束、用户要求、长答和跨端时输出备份。保存范围统一用四档标注：`chat_only`（仅当前对话可见）、`page_memory`（仅当前页面内存暂存）、`text_or_file_copy`（已生成可复制文本或文件备份）、`verified_persistent`（已验证持久写入）。资料索引使用独立 adaptive-material-index-1.0 格式；仅在需要时随档案一起导出，不能当作原版学习档案字段。短续学卡使用纯文本短行（不用宽表），只定位：课程、会话、保存范围、目标、题组/位置、模式、状态、待办、下次动作；明确不含原答、题干、选项及分数。
 
-完整备份使用可复制纯文本短行（不用宽表），标记 `format: adaptive-review-mobile-text-1.2`，不冒充通过原版 Schema 的 JSON。每段带信封头：`format`、`storage_scope`、`course`、`session_id`、`part`（`k/N`）、`quiz_id`、`quiz_revision`、`round`、`state`。过长时按题组 `[Q:题号]` 边界分段（不拆断单题），多行原答/公式用 `  | ` 续行原样保留。收到全部分段后再核对恢复；遇缺段、同段冲突、回执冲突、课程或会话不同、同题同轮原答分歧或试图将已锁定轮次降级为草稿时，一律暂停并列明缺口，原档保持不变，不猜补、不覆盖、不用更新时间决定成绩。内容至少包括：课程及 session_id；storage_scope；strategy/mode/interaction_mode/feedback_mode；目标及可用时间；知识点与 mastery/progression、证据引用及到期项；当前与历史题组 ID/revision/round/状态（draft、paused、pending、graded、archived）；完整题干、来源、题号、题序、选项及顺序、分值与已公布评分规则；每轮原始作答、提示级别、揭题、提交回执与时间（提交后才填）、评分及更正（已批改才填）、当前题号；暂缓事项、下一步。草稿与待批不得包含参考答案、私有评分键、得分或反馈；导出时检查历史同题与自由文本是否泄题，必要时暂停完整导出并说明，保留原答不静默删除。
+完整备份使用可复制纯文本短行（不用宽表），标记 `format: adaptive-review-mobile-text-1.3`（兼容读取 `1.2`），不冒充通过原版 Schema 的 JSON。`1.3` 每题仅附加 `eval_source`、`grading_status`、`exposure_phase` 紧凑摘要位（严禁塞入完整 `rubric`、`quote` 或 `grading_revisions`）。每段带信封头：`format`、`storage_scope`、`course`、`session_id`、`part`（`k/N`）、`quiz_id`、`quiz_revision`、`round`、`state`。过长时按题组 `[Q:题号]` 边界分段（不拆断单题），多行原答/公式用 `  | ` 续行原样保留。收到全部分段后再核对恢复；遇缺段、同段冲突、回执冲突、课程或会话不同、同题同轮原答分歧、试图将已锁定轮次降级为草稿或将 `1.3` 降级回 `1.2` 时，一律暂停并列明缺口，原档保持不变，不猜补、不覆盖、不用更新时间决定成绩。内容至少包括：课程及 session_id；storage_scope；strategy/mode/interaction_mode/feedback_mode；目标及可用时间；知识点与 mastery/progression、证据引用及到期项；当前与历史题组 ID/revision/round/状态（draft、paused、pending、graded、archived）；完整题干、来源、题号、题序、选项及顺序、分值与已公布评分规则；每轮原始作答、提示级别、揭题、提交回执与时间（提交后才填）、评分及更正（已批改才填）、当前题号；暂缓事项、下一步。草稿与待批不得包含参考答案、私有评分键、得分或反馈；导出时检查历史同题与自由文本是否泄题，必要时暂停完整导出并说明，保留原答不静默删除。
 
 恢复由用户明确要求触发，逐项检查版本、课程、会话、题号和选项映射、轮次、满分、时间、草稿状态、独立证据和引用；报告“文本核对，未运行 Schema 校验”。缺失信息列明，不补造，不把导入当交卷。遇冲突展示差异，由用户选择；不自动覆盖。原版严格 JSON 的迁移、复杂合并、Schema 验证或网页快照转换交由原版工具处理；仅输出可确认的数据，不把适配备份直接当作原版格式。下一步建议用 resume/review/learn/summary/pause，pause 不出题。
 

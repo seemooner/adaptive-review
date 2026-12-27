@@ -353,6 +353,27 @@ class BrowserTests(unittest.TestCase):
             self.button(page, "开启本机暂存", "mobile-390")
             expect(page.locator("#notice")).to_contain_text("不可用")
 
+    def test_dashboard_revision_integrity(self):
+        record = json.loads((UI.parent / "progress-template-1.3.json").read_text(encoding="utf8"))
+        record["quiz"] = {"questions": [{"id": "q", "points": 1}, {"id": "b", "points": 1}]}
+        grade = dict(score=1, max_score=1, grading_basis="simulated_rubric",
+                     eval_source="deterministic", grading_status="verified")
+        record["attempts"] = [
+            dict(grade, id=qid, question_id=qid, round=1, status="submitted",
+                 answer_revealed=False, exposure_phase="none", hint_level=0)
+            for qid in ("q", "b")]
+        rev = dict(grade, revision_id="r1", attempt_id="q", supersedes=None,
+                   reason="checked", recorded_at="2026-12-26T00:00:00Z")
+        record["grading_revisions"] = [rev]
+        with self.demo("dashboard", "mobile-390") as page:
+            self.import_backup(page, record)
+            expect(page.locator("main")).to_contain_text("2 / 2 分")
+            for change in (dict(score=99, max_score=99), dict(supersedes="missing", score=0),
+                           dict(score=0), dict(eval_source="model_single")):
+                self.import_backup(page, dict(record, grading_revisions=[dict(rev, **change)]))
+                expect(page.locator("#notice")).to_contain_text("文件不匹配")
+                expect(page.locator("main")).to_contain_text("2 / 2 分")
+
     def test_dashboard(self):
         for mode in VIEWPORTS:
             with self.subTest(viewport=mode), self.demo("dashboard", mode) as page:
@@ -443,6 +464,41 @@ class BrowserTests(unittest.TestCase):
             self.press(page, page.locator("#modal").get_by_role("button", name="读取", exact=True), "mobile-390")
             expect(page.locator("h2")).to_have_text("示例课程（请替换）")
             expect(page.locator("#notice")).to_contain_text("已读取记录")
+
+        # 5. Paste load a 1.3 progress archive with provisional/disputed summary
+        with self.demo("dashboard", "mobile-390") as page:
+            doc13 = json.loads((UI.parent / "progress-template.json").read_text(encoding="utf-8"))
+            doc13["schema_version"] = "1.3"
+            doc13["meta"]["course"] = "1.3 兼容测试课"
+            doc13["quiz"] = {
+                "id": "z13",
+                "revision": 1,
+                "feedback_mode": "formal",
+                "question_order": ["q1"],
+                "questions": [{"id": "q1", "type": "short_answer", "prompt": "简答", "points": 2, "topic_ids": ["topic-01-01"]}],
+            }
+            doc13["attempts"] = [{
+                "id": "a1",
+                "question_id": "q1",
+                "round": 1,
+                "status": "submitted",
+                "original_answer": "ans",
+                "hint_level": 0,
+                "answer_revealed": False,
+                "score": 2,
+                "max_score": 2,
+                "grading_basis": "simulated_rubric",
+                "eval_source": "model_single",
+                "grading_status": "provisional",
+                "exposure_phase": "none",
+                "submitted_at": "2026-12-26T00:00:00Z",
+            }]
+            doc13["grading_revisions"] = []
+            self.button(page, "粘贴读取", "mobile-390")
+            page.locator("#modalInput").fill(json.dumps(doc13, ensure_ascii=False))
+            self.press(page, page.locator("#modal").get_by_role("button", name="读取", exact=True), "mobile-390")
+            expect(page.locator("h2")).to_have_text("1.3 兼容测试课")
+            expect(page.locator("main")).to_contain_text("待核暂评 1 条")
 
 
 if __name__ == "__main__":

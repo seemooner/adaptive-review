@@ -1,4 +1,4 @@
-# 随身学习与备考 · Adaptive Review 1.3.1
+# 随身学习与备考 · Adaptive Review 1.4.0
 
 ## 智能资料管理
 
@@ -25,17 +25,24 @@
 在解压后的 adaptive-review 目录执行，Python 3.10+，依赖 jsonschema[format]>=4.18。输入本地可信副本；输出使用未占用的新文件名。先人工检查隐私、同题历史及自由文本泄题。--reviewed 表示已检查。
 
     python scripts/validate_progress.py assets/progress-template.json
+    python scripts/validate_progress.py assets/progress-template-1.3.json
     python scripts/validate_material_index.py material-index.json
+    python scripts/grade_engine.py rubric.json submissions.json --out graded.json
     python scripts/render_ui.py quiz.json quiz.html
     python scripts/migrate_progress.py old-1.1.json new-1.2.json
+    python scripts/migrate_progress.py new-1.2.json new-1.3.json --to 1.3
     python scripts/merge_progress.py a.json b.json --preview
     python scripts/merge_progress.py a.json b.json merged.json
-    python scripts/export_progress.py new-1.2.json --scan-only
-    python scripts/export_progress.py new-1.2.json backup.json --reviewed
-    python scripts/convert_sheet.py sheet.json new-course.json 育种学 session-01 --unassisted
+    python scripts/export_progress.py new-1.3.json --scan-only
+    python scripts/export_progress.py new-1.3.json backup.json --reviewed
+    python scripts/convert_sheet.py sheet.json new-course.json 育种学 session-01 --unassisted --schema 1.3
     python scripts/convert_sheet.py sheet.json --into course.json --preview --unassisted
     python scripts/mobile_backup.py verify part-1-of-2.txt part-2-of-2.txt
     python -m unittest discover -s tests
+
+数值题按细则声明的单位解释绝对容差和舍入位数。先换算作答单位，再按 `round_before_compare` 决定是否先舍入，默认直接比较。例如标准值为 100 cm，绝对容差为 1 时，1.01 m 在范围内，1.5 m 超出范围。相对容差以题目单位下的标准值计算。超出支持精度的作答保留待核状态，整卷暂不报最终总分。
+
+把 `grade_quiz` 返回的单题结果交给 `build_grading_revision` 时，传入 `quiz=档案中的对应题组`，核对题组 ID、修订号、题号、满分与冻结的评分版本。独立调用 `grade_question` 时须由调用方选定对应版本的细则。已揭题但时间不明时使用 `unknown`。单模型暂评不能直接标为已核验。
 
 转换仅限已确认所有轮次都未受助、未看过答案的正式网页卷，--unassisted 是对此的明确声明。转换生成独立课程副本，题目默认中等优先级，策略与资料出处需复核。已锁定卷处于 pending，不能计入成绩。受助卷需导师按题录入提示与揭题状态。无需转换也可在原页面恢复。
 

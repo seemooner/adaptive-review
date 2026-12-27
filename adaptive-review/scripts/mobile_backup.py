@@ -1,4 +1,4 @@
-"""Plain-text short-line segmented mobile backup protocol (adaptive-review-mobile-text-1.2)."""
+"""Plain-text short-line segmented mobile backup protocol (1.2 default, 1.3 supported)."""
 import argparse
 import copy
 import math
@@ -6,7 +6,11 @@ import re
 import sys
 from pathlib import Path
 
+from evidence import check_grading_flags
+
 FORMAT = "adaptive-review-mobile-text-1.2"
+FORMAT_1_3 = "adaptive-review-mobile-text-1.3"
+SUPPORTED_FORMATS = (FORMAT, FORMAT_1_3)
 STORAGE_SCOPES = ("chat_only", "page_memory", "text_or_file_copy", "verified_persistent")
 STATES = ("draft", "paused", "pending", "graded", "archived")
 LOCKED_STATES = ("pending", "graded", "archived")
@@ -24,6 +28,40 @@ QUESTION_TYPES = (
     "flashcard",
 )
 GRADING_BASES = ("official_rubric", "simulated_rubric")
+EVAL_SOURCES = (
+    "deterministic",
+    "model_single",
+    "model_audited",
+    "human_verified",
+    "self_reported",
+    "legacy_unknown",
+)
+GRADING_STATUSES = (
+    "ungraded",
+    "provisional",
+    "verified",
+    "disputed",
+    "superseded",
+)
+GRADED_GRADING_STATUSES = (
+    "provisional",
+    "verified",
+    "disputed",
+    "superseded",
+)
+EXPOSURE_PHASES = (
+    "none",
+    "pre_submit",
+    "post_submit",
+    "unknown",
+)
+FORBIDDEN_1_3_HEAVY_KEYS = (
+    "rubric",
+    "rubric_items",
+    "quote",
+    "evidence_quotes",
+    "grading_revisions",
+)
 FORBIDDEN_DRAFT_KEYS = (
     "reference_answer",
     "answer_key",
@@ -82,6 +120,8 @@ Q_ALLOWED_KEYS = {
     "error_types",
     "feedback",
 }
+Q_1_3_ONLY_KEYS = {"eval_source", "grading_status", "exposure_phase"}
+Q_ALLOWED_KEYS_1_3 = Q_ALLOWED_KEYS | Q_1_3_ONLY_KEYS
 
 
 class BackupConflictError(ValueError):
@@ -147,18 +187,54 @@ def _encode_list(key: str, items: list[str]) -> list[str]:
     return lines
 
 
-def _validate_question(q: dict, state: str) -> None:
+def _doc_has_1_3_fields(doc: dict) -> bool:
+    for q in doc.get("questions") or []:
+        if any(k in q and q[k] is not None for k in Q_1_3_ONLY_KEYS):
+            return True
+    for h in doc.get("history") or []:
+        if any(h.get(k) for k in ("eval_sources", "grading_statuses", "exposure_phases")):
+            return True
+    return False
+
+
+def _check_flags(source, status, revealed, phase):
+    try:
+        check_grading_flags(source, status, revealed, phase)
+    except ValueError as exc:
+        raise BackupConflictError("invalid_format", str(exc)) from exc
+
+
+def _validate_question(q: dict, state: str, *, fmt: str = FORMAT) -> None:
     if not isinstance(q, dict):
         raise BackupConflictError("invalid_format", "Question entry must be a dict")
     qid = q.get("id")
     if not isinstance(qid, str) or not qid.strip():
         raise BackupConflictError("invalid_format", "Question id must be non-empty string")
+    for heavy in FORBIDDEN_1_3_HEAVY_KEYS:
+        if heavy in q:
+            raise BackupConflictError("invalid_format", f"Heavy detail field '{heavy}' is forbidden in short-line backup")
+    if fmt == FORMAT:
+        for k13 in Q_1_3_ONLY_KEYS:
+            if k13 in q and q[k13] is not None:
+                raise BackupConflictError("invalid_format", f"Field '{k13}' requires {FORMAT_1_3}")
     if state in ("draft", "paused", "pending"):
         for forbidden in FORBIDDEN_DRAFT_KEYS:
             if forbidden in q and q[forbidden] is not None:
                 raise BackupConflictError(
                     "draft_leak",
                     f"Question {qid} contains forbidden field '{forbidden}' in state '{state}'",
+                )
+        if fmt == FORMAT_1_3:
+            if q.get("eval_source") is not None:
+                raise BackupConflictError(
+                    "draft_leak",
+                    f"Question {qid} cannot carry eval_source in state '{state}'",
+                )
+            gs = q.get("grading_status")
+            if gs is not None and gs != "ungraded":
+                raise BackupConflictError(
+                    "draft_leak",
+                    f"Question {qid} cannot carry grading_status '{gs}' in state '{state}'",
                 )
     qtype = q.get("type")
     if qtype not in QUESTION_TYPES:
@@ -190,8 +266,13 @@ def _validate_question(q: dict, state: str) -> None:
     rev = q.get("answer_revealed", False)
     if not isinstance(rev, bool):
         raise BackupConflictError("invalid_format", f"Invalid answer_revealed for {qid}: {rev!r}")
-    if (hl == 4) != rev:
+    if fmt == FORMAT and (hl == 4) != rev:
         raise BackupConflictError("invalid_format", f"hint_level/answer_revealed mismatch for {qid}")
+    if fmt == FORMAT_1_3:
+        _check_flags(q.get("eval_source"), q.get("grading_status"), rev, q.get("exposure_phase"))
+    if fmt == FORMAT_1_3 and "exposure_phase" in q and q["exposure_phase"] is not None:
+        if q["exposure_phase"] not in EXPOSURE_PHASES:
+            raise BackupConflictError("invalid_format", f"Invalid exposure_phase for {qid}: {q['exposure_phase']!r}")
     if state in GRADED_STATES:
         status = q.get("status")
         if status not in ("submitted", "retested"):
@@ -205,6 +286,13 @@ def _validate_question(q: dict, state: str) -> None:
         basis = q.get("grading_basis")
         if basis not in GRADING_BASES:
             raise BackupConflictError("invalid_format", f"Invalid grading_basis for {qid}: {basis!r}")
+        if fmt == FORMAT_1_3:
+            es = q.get("eval_source")
+            if es is not None and es not in EVAL_SOURCES:
+                raise BackupConflictError("invalid_format", f"Invalid eval_source for {qid}: {es!r}")
+            gs = q.get("grading_status")
+            if gs is not None and gs not in GRADED_GRADING_STATUSES:
+                raise BackupConflictError("invalid_format", f"Invalid grading_status for {qid}: {gs!r}")
         if "error_types" in q and q["error_types"] is not None:
             if not isinstance(q["error_types"], list) or not all(isinstance(x, str) for x in q["error_types"]):
                 raise BackupConflictError("invalid_format", f"Invalid error_types for {qid}")
@@ -220,8 +308,9 @@ def validate_backup(doc: dict) -> None:
 def _validate_doc(doc: dict) -> None:
     if not isinstance(doc, dict):
         raise BackupConflictError("invalid_format", "Backup payload must be a dict")
-    if doc.get("format", FORMAT) != FORMAT:
-        raise BackupConflictError("invalid_format", f"Unsupported format: {doc.get('format')!r}")
+    fmt = doc.get("format", FORMAT)
+    if fmt not in SUPPORTED_FORMATS:
+        raise BackupConflictError("invalid_format", f"Unsupported format: {fmt!r}")
     scope = doc.get("storage_scope")
     if scope not in STORAGE_SCOPES:
         raise BackupConflictError("invalid_format", f"Invalid storage_scope: {scope!r}")
@@ -269,7 +358,7 @@ def _validate_doc(doc: dict) -> None:
         raise BackupConflictError("invalid_format", "questions must be a list")
     seen_qids: set[str] = set()
     for q in questions:
-        _validate_question(q, state)
+        _validate_question(q, state, fmt=fmt)
         if q["id"] in seen_qids:
             raise BackupConflictError("invalid_format", f"Duplicate question id: {q['id']}")
         seen_qids.add(q["id"])
@@ -310,7 +399,10 @@ def _validate_doc(doc: dict) -> None:
         answers = h.get("answers")
         if not isinstance(answers, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in answers.items()):
             raise BackupConflictError("invalid_format", f"History round {hr} has invalid answers")
-        for field in ("statuses", "scores", "max_scores", "grading_bases", "hint_levels", "answer_revealed"):
+        history_map_fields = ("statuses", "scores", "max_scores", "grading_bases", "hint_levels", "answer_revealed")
+        if fmt == FORMAT_1_3:
+            history_map_fields = history_map_fields + ("eval_sources", "grading_statuses", "exposure_phases")
+        for field in history_map_fields:
             entries = h.get(field)
             if entries is not None and (not isinstance(entries, dict) or not entries.keys() <= answers.keys()):
                 raise BackupConflictError("invalid_format", f"Invalid history {field} in round {hr}")
@@ -320,10 +412,15 @@ def _validate_doc(doc: dict) -> None:
         grading_bases = h.get("grading_bases") or {}
         hint_levels = h.get("hint_levels") or {}
         answer_revealed = h.get("answer_revealed") or {}
+        eval_sources = h.get("eval_sources") or {}
+        grading_statuses = h.get("grading_statuses") or {}
+        exposure_phases = h.get("exposure_phases") or {}
         h_state = h.get("state")
         if h_state is not None and h_state not in LOCKED_STATES:
             raise BackupConflictError("invalid_format", f"Invalid history state for round {hr}: {h_state!r}")
-        if h_state == "pending" and (scores or grading_bases):
+        if fmt == FORMAT and (eval_sources or grading_statuses or exposure_phases):
+            raise BackupConflictError("invalid_format", f"History round {hr} 1.3 summary fields require {FORMAT_1_3}")
+        if h_state == "pending" and (scores or grading_bases or eval_sources):
             raise BackupConflictError("invalid_format", f"History round {hr} in pending state cannot carry scores or grading_bases")
         if not isinstance(grading_bases, dict) or not all(
             isinstance(k, str) and v in GRADING_BASES for k, v in grading_bases.items()
@@ -338,9 +435,28 @@ def _validate_doc(doc: dict) -> None:
             isinstance(k, str) and isinstance(v, bool) for k, v in answer_revealed.items()
         ):
             raise BackupConflictError("invalid_format", f"Invalid history answer_revealed in round {hr}")
-        for qid in set(hint_levels) & set(answer_revealed):
-            if (hint_levels[qid] == 4) != answer_revealed[qid]:
-                raise BackupConflictError("invalid_format", f"History hint_level/answer_revealed mismatch for {qid} in round {hr}")
+        if fmt == FORMAT:
+            for qid in set(hint_levels) & set(answer_revealed):
+                if (hint_levels[qid] == 4) != answer_revealed[qid]:
+                    raise BackupConflictError("invalid_format", f"History hint_level/answer_revealed mismatch for {qid} in round {hr}")
+        if fmt == FORMAT_1_3:
+            if not isinstance(eval_sources, dict) or not all(
+                isinstance(k, str) and v in EVAL_SOURCES for k, v in eval_sources.items()
+            ):
+                raise BackupConflictError("invalid_format", f"Invalid history eval_sources in round {hr}")
+            if not isinstance(grading_statuses, dict) or not all(
+                isinstance(k, str) and v in GRADING_STATUSES for k, v in grading_statuses.items()
+            ):
+                raise BackupConflictError("invalid_format", f"Invalid history grading_statuses in round {hr}")
+            if h_state == "pending" and any(v != "ungraded" for v in grading_statuses.values()):
+                raise BackupConflictError("invalid_format", f"History round {hr} in pending state cannot carry graded status")
+            if not isinstance(exposure_phases, dict) or not all(
+                isinstance(k, str) and v in EXPOSURE_PHASES for k, v in exposure_phases.items()
+            ):
+                raise BackupConflictError("invalid_format", f"Invalid history exposure_phases in round {hr}")
+            for qid in set(grading_statuses) | set(exposure_phases):
+                _check_flags(eval_sources.get(qid), grading_statuses.get(qid),
+                             answer_revealed.get(qid, False), exposure_phases.get(qid))
         for qid, st in statuses.items():
             if st not in ("pending", "submitted", "retested"):
                 raise BackupConflictError("invalid_format", f"Invalid history status for {qid}: {st!r}")
@@ -350,7 +466,7 @@ def _validate_doc(doc: dict) -> None:
                 raise BackupConflictError("invalid_format", f"Invalid history score for {qid} in round {hr}")
 
 
-def _render_question_block(q: dict, state: str) -> list[str]:
+def _render_question_block(q: dict, state: str, *, fmt: str = FORMAT) -> list[str]:
     lines = [f"[Q:{q['id']}]", f"type: {q['type']}", f"points: {_fmt_num(q['points'])}"]
     lines.extend(_encode_field("prompt", q["prompt"]))
     opt_order = q.get("option_order")
@@ -362,11 +478,18 @@ def _render_question_block(q: dict, state: str) -> list[str]:
     lines.extend(_encode_field("answer", q.get("answer", "")))
     lines.append(f"hint_level: {q.get('hint_level', 0)}")
     lines.append(f"answer_revealed: {'true' if q.get('answer_revealed', False) else 'false'}")
+    if fmt == FORMAT_1_3 and q.get("exposure_phase") is not None:
+        lines.append(f"exposure_phase: {q['exposure_phase']}")
     if state in GRADED_STATES:
         lines.append(f"status: {q['status']}")
         lines.append(f"score: {_fmt_num(q['score'])}")
         lines.append(f"max_score: {_fmt_num(q['max_score'])}")
         lines.append(f"grading_basis: {q['grading_basis']}")
+        if fmt == FORMAT_1_3:
+            if q.get("eval_source") is not None:
+                lines.append(f"eval_source: {q['eval_source']}")
+            if q.get("grading_status") is not None:
+                lines.append(f"grading_status: {q['grading_status']}")
         if q.get("error_types"):
             lines.append(f"error_types: {','.join(q['error_types'])}")
         if q.get("feedback"):
@@ -374,7 +497,7 @@ def _render_question_block(q: dict, state: str) -> list[str]:
     return lines
 
 
-def _render_history_block(h: dict) -> list[str]:
+def _render_history_block(h: dict, *, fmt: str = FORMAT) -> list[str]:
     lines = [f"[HISTORY round={h['round']} submission_id={h['submission_id']} submitted_at={h['submitted_at']}]"]
     if h.get("state"):
         lines.append(f"state: {h['state']}")
@@ -384,6 +507,9 @@ def _render_history_block(h: dict) -> list[str]:
     bases = h.get("grading_bases") or {}
     hints = h.get("hint_levels") or {}
     reveals = h.get("answer_revealed") or {}
+    eval_sources = h.get("eval_sources") or {}
+    grading_statuses = h.get("grading_statuses") or {}
+    exposure_phases = h.get("exposure_phases") or {}
     for qid in sorted(h["answers"]):
         lines.extend(_encode_field(f"answer.{qid}", h["answers"][qid]))
         if qid in statuses:
@@ -392,19 +518,27 @@ def _render_history_block(h: dict) -> list[str]:
             lines.append(f"hint_level.{qid}: {hints[qid]}")
         if qid in reveals:
             lines.append(f"answer_revealed.{qid}: {'true' if reveals[qid] else 'false'}")
+        if fmt == FORMAT_1_3 and qid in exposure_phases:
+            lines.append(f"exposure_phase.{qid}: {exposure_phases[qid]}")
         if qid in scores:
             lines.append(f"score.{qid}: {_fmt_num(scores[qid])}")
         if qid in max_scores:
             lines.append(f"max_score.{qid}: {_fmt_num(max_scores[qid])}")
         if qid in bases:
             lines.append(f"grading_basis.{qid}: {bases[qid]}")
+        if fmt == FORMAT_1_3:
+            if qid in eval_sources:
+                lines.append(f"eval_source.{qid}: {eval_sources[qid]}")
+            if qid in grading_statuses:
+                lines.append(f"grading_status.{qid}: {grading_statuses[qid]}")
     return lines
 
 
 def _render_envelope(doc: dict, index: int, total: int) -> list[str]:
+    fmt = doc.get("format", FORMAT)
     return [
         START_MARKER,
-        f"format: {FORMAT}",
+        f"format: {fmt}",
         f"storage_scope: {doc['storage_scope']}",
         f"course: {doc['course']}",
         f"session_id: {doc['session_id']}",
@@ -443,8 +577,9 @@ def format_short_card(doc: dict) -> str:
     cursor = doc.get("cursor_question_id") or "无"
     target = doc.get("target") or "未设"
     tasks = doc.get("unfinished_tasks") or []
+    label = "1.3" if doc.get("format", FORMAT) == FORMAT_1_3 else "1.2"
     lines = [
-        "续学卡 1.2（仅定位）",
+        f"续学卡 {label}（仅定位）",
         f"课程：{doc['course']}",
         f"会话：{doc['session_id']}",
         f"保存范围：{doc['storage_scope']}",
@@ -473,11 +608,12 @@ def dump_backup(
     q_by_id = {q["id"]: q for q in doc["questions"]}
     ordered_questions = [q_by_id[qid] for qid in doc["question_order"]]
     meta_lines = _render_meta(doc)
+    fmt = doc.get("format", FORMAT)
     history_lines: list[str] = []
     for h in doc.get("history") or []:
-        history_lines.extend(_render_history_block(h))
+        history_lines.extend(_render_history_block(h, fmt=fmt))
 
-    q_blocks = [_render_question_block(q, doc["state"]) for q in ordered_questions]
+    q_blocks = [_render_question_block(q, doc["state"], fmt=fmt) for q in ordered_questions]
     chunks: list[list[list[str]]] = []
     current: list[list[str]] = []
 
@@ -543,7 +679,13 @@ def _read_kv_and_continuations(lines: list[str], start: int) -> tuple[str, str, 
     return key, val, idx
 
 
-def _parse_question_section(qid: str, raw_fields: dict[str, str], state: str) -> dict:
+def _parse_question_section(qid: str, raw_fields: dict[str, str], state: str, *, fmt: str = FORMAT) -> dict:
+    for heavy in FORBIDDEN_1_3_HEAVY_KEYS:
+        if heavy in raw_fields:
+            raise BackupConflictError(
+                "invalid_format",
+                f"Heavy detail field '{heavy}' is forbidden in question {qid}",
+            )
     if state in ("draft", "paused", "pending"):
         for forbidden in FORBIDDEN_DRAFT_KEYS:
             if forbidden in raw_fields:
@@ -551,6 +693,18 @@ def _parse_question_section(qid: str, raw_fields: dict[str, str], state: str) ->
                     "draft_leak",
                     f"Question {qid} contains forbidden field '{forbidden}' in state '{state}'",
                 )
+        if fmt == FORMAT_1_3:
+            if "eval_source" in raw_fields:
+                raise BackupConflictError(
+                    "draft_leak",
+                    f"Question {qid} cannot carry eval_source in state '{state}'",
+                )
+            if "grading_status" in raw_fields and raw_fields["grading_status"] != "ungraded":
+                raise BackupConflictError(
+                    "draft_leak",
+                    f"Question {qid} cannot carry grading_status '{raw_fields['grading_status']}' in state '{state}'",
+                )
+    allowed = Q_ALLOWED_KEYS_1_3 if fmt == FORMAT_1_3 else Q_ALLOWED_KEYS
     options: dict[str, str] = {}
     opt_order: list[str] | None = None
     q: dict = {"id": qid}
@@ -561,7 +715,7 @@ def _parse_question_section(qid: str, raw_fields: dict[str, str], state: str) ->
                 raise BackupConflictError("invalid_format", f"Empty option key for {qid}")
             options[opt_key] = val
             continue
-        if key not in Q_ALLOWED_KEYS:
+        if key not in allowed:
             raise BackupConflictError("invalid_format", f"Unknown field '{key}' in question {qid}")
         if key == "option_order":
             opt_order = [x for x in val.split(",") if x]
@@ -587,12 +741,12 @@ def _parse_question_section(qid: str, raw_fields: dict[str, str], state: str) ->
     q.setdefault("answer", "")
     q.setdefault("hint_level", 0)
     q.setdefault("answer_revealed", False)
-    _validate_question(q, state)
+    _validate_question(q, state, fmt=fmt)
     return q
 
 
 def _parse_history_section(
-    header_round: int, sub_id: str, sub_at: str, raw_fields: dict[str, str]
+    header_round: int, sub_id: str, sub_at: str, raw_fields: dict[str, str], *, fmt: str = FORMAT
 ) -> dict:
     entry: dict = {
         "round": header_round,
@@ -606,7 +760,13 @@ def _parse_history_section(
         "hint_levels": {},
         "answer_revealed": {},
     }
+    if fmt == FORMAT_1_3:
+        entry["eval_sources"] = {}
+        entry["grading_statuses"] = {}
+        entry["exposure_phases"] = {}
     for key, val in raw_fields.items():
+        if key in FORBIDDEN_1_3_HEAVY_KEYS:
+            raise BackupConflictError("invalid_format", f"Heavy detail field '{key}' is forbidden in history")
         if key == "state":
             entry["state"] = val
         elif key.startswith("answer."):
@@ -629,6 +789,12 @@ def _parse_history_section(
         elif key.startswith("answer_revealed."):
             qid = key[len("answer_revealed."):]
             entry["answer_revealed"][qid] = _parse_bool(val, f"history.answer_revealed.{qid}")
+        elif fmt == FORMAT_1_3 and key.startswith("eval_source."):
+            entry["eval_sources"][key[len("eval_source."):]] = val
+        elif fmt == FORMAT_1_3 and key.startswith("grading_status."):
+            entry["grading_statuses"][key[len("grading_status."):]] = val
+        elif fmt == FORMAT_1_3 and key.startswith("exposure_phase."):
+            entry["exposure_phases"][key[len("exposure_phase."):]] = val
         else:
             raise BackupConflictError("invalid_format", f"Unknown history field '{key}'")
     return entry
@@ -667,14 +833,17 @@ def parse_part(text: str) -> dict:
         state = envelope.get("state")
         if not state:
             raise BackupConflictError("invalid_format", "Envelope field 'state' must appear before sections")
+        part_fmt = envelope.get("format", FORMAT)
+        if part_fmt not in SUPPORTED_FORMATS:
+            raise BackupConflictError("invalid_format", f"Unsupported format: {part_fmt!r}")
         if section_kind == "question":
             qid = section_args[0]
             if qid in seen_qids:
                 raise BackupConflictError("part_conflict", f"Duplicate question [{qid}] within one part")
             seen_qids.add(qid)
-            questions.append(_parse_question_section(qid, section_fields, state))
+            questions.append(_parse_question_section(qid, section_fields, state, fmt=part_fmt))
         elif section_kind == "history":
-            history.append(_parse_history_section(*section_args, section_fields))
+            history.append(_parse_history_section(*section_args, section_fields, fmt=part_fmt))
         section_kind = None
         section_args = None
         section_fields = {}
@@ -715,6 +884,8 @@ def parse_part(text: str) -> dict:
                 meta[peek_key] = items
                 continue
             key, val, idx = _read_kv_and_continuations(body, idx)
+            if key in FORBIDDEN_1_3_HEAVY_KEYS:
+                raise BackupConflictError("invalid_format", f"Heavy detail field '{key}' is forbidden in header")
             if key in FORBIDDEN_DRAFT_KEYS:
                 raise BackupConflictError("draft_leak", f"Forbidden header key '{key}'")
             if key in ENVELOPE_KEYS or key == "part":
@@ -738,7 +909,7 @@ def parse_part(text: str) -> dict:
     missing_env = [k for k in (*ENVELOPE_KEYS, "part") if k not in envelope]
     if missing_env:
         raise BackupConflictError("invalid_format", f"Missing envelope fields: {missing_env}")
-    if envelope["format"] != FORMAT:
+    if envelope["format"] not in SUPPORTED_FORMATS:
         raise BackupConflictError("invalid_format", f"Unsupported format: {envelope['format']!r}")
     if envelope["storage_scope"] not in STORAGE_SCOPES:
         raise BackupConflictError("invalid_format", f"Invalid storage_scope: {envelope['storage_scope']!r}")
@@ -800,6 +971,11 @@ def reassemble_parts(parts: list[str]) -> dict:
             ref_env = env
             ref_total = parsed["part_total"]
         else:
+            if env["format"] != ref_env["format"]:
+                raise BackupConflictError(
+                    "part_conflict",
+                    f"Format mismatch across parts: {env['format']!r} vs {ref_env['format']!r}",
+                )
             if env["course"] != ref_env["course"]:
                 raise BackupConflictError(
                     "course_mismatch",
@@ -922,6 +1098,9 @@ def _round_records(doc: dict) -> dict[int, dict]:
             "answer_revealed": {
                 k: bool(v) for k, v in (h.get("answer_revealed") or {}).items()
             },
+            "eval_sources": dict(h.get("eval_sources") or {}),
+            "grading_statuses": dict(h.get("grading_statuses") or {}),
+            "exposure_phases": dict(h.get("exposure_phases") or {}),
         }
     records[doc["round"]] = {
         "submission_id": doc.get("submission_id"),
@@ -941,6 +1120,15 @@ def _round_records(doc: dict) -> dict[int, dict]:
         "answer_revealed": {
             q["id"]: bool(q.get("answer_revealed", False)) for q in doc["questions"]
         },
+        "eval_sources": {
+            q["id"]: q["eval_source"] for q in doc["questions"] if q.get("eval_source") is not None
+        },
+        "grading_statuses": {
+            q["id"]: q["grading_status"] for q in doc["questions"] if q.get("grading_status") is not None
+        },
+        "exposure_phases": {
+            q["id"]: q["exposure_phase"] for q in doc["questions"] if q.get("exposure_phase") is not None
+        },
     }
     return records
 
@@ -949,6 +1137,15 @@ def restore_backup(parts: list[str], current: dict | None = None) -> dict:
     """Validate and restore backup parts without mutating current state on any conflict."""
     incoming = reassemble_parts(parts)
     if current is not None:
+        if (
+            current.get("format", FORMAT) == FORMAT_1_3
+            and incoming.get("format", FORMAT) == FORMAT
+            and _doc_has_1_3_fields(current)
+        ):
+            raise BackupConflictError(
+                "format_downgrade",
+                f"Cannot downgrade backup containing 1.3 summary fields from {FORMAT_1_3} to {FORMAT}",
+            )
         if incoming["course"] != current.get("course"):
             raise BackupConflictError(
                 "course_mismatch",
@@ -1091,6 +1288,26 @@ def restore_backup(parts: list[str], current: dict | None = None) -> dict:
                                 f"Historical grading_basis conflict or deletion on {qid} round {r}: "
                                 f"current={cur_gb!r} vs incoming={inc_rec['grading_bases'].get(qid)!r}",
                             )
+                    for qid, cur_es in cur_rec["eval_sources"].items():
+                        if qid not in inc_rec["eval_sources"] or inc_rec["eval_sources"][qid] != cur_es:
+                            raise BackupConflictError(
+                                "score_conflict",
+                                f"Historical eval_source conflict or deletion on {qid} round {r}: "
+                                f"current={cur_es!r} vs incoming={inc_rec['eval_sources'].get(qid)!r}",
+                            )
+                    for qid, cur_gs in cur_rec["grading_statuses"].items():
+                        inc_gs = inc_rec["grading_statuses"].get(qid)
+                        if cur_gs == "verified" and inc_gs == "provisional":
+                            raise BackupConflictError(
+                                "state_conflict",
+                                f"Cannot downgrade grading_status on {qid} round {r} from 'verified' to 'provisional'",
+                            )
+                        if inc_gs != cur_gs:
+                            raise BackupConflictError(
+                                "score_conflict",
+                                f"Historical grading_status conflict or deletion on {qid} round {r}: "
+                                f"current={cur_gs!r} vs incoming={inc_gs!r}",
+                            )
                 if cur_rec["locked"]:
                     for qid, cur_hl in cur_rec["hint_levels"].items():
                         if qid not in inc_rec["hint_levels"] or inc_rec["hint_levels"][qid] != cur_hl:
@@ -1103,6 +1320,12 @@ def restore_backup(parts: list[str], current: dict | None = None) -> dict:
                             raise BackupConflictError(
                                 "state_conflict",
                                 f"Reveal state conflict or deletion on locked round {r} question {qid}",
+                            )
+                    for qid, cur_ep in cur_rec["exposure_phases"].items():
+                        if qid not in inc_rec["exposure_phases"] or inc_rec["exposure_phases"][qid] != cur_ep:
+                            raise BackupConflictError(
+                                "state_conflict",
+                                f"Exposure phase conflict or deletion on locked round {r} question {qid}",
                             )
     return copy.deepcopy(incoming)
 

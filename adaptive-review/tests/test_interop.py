@@ -321,7 +321,7 @@ class InteropTests(unittest.TestCase):
 
     def test_mobile_bridge_rejects_unknown_format_without_changing_input(self):
         doc = mobile_demo_graded()
-        doc["format"] = "adaptive-review-mobile-text-1.3"
+        doc["format"] = "adaptive-review-mobile-text-9.9"
         before = deepcopy(doc)
         with self.assertRaises(ValueError):
             cs.mobile_backup_to_progress(doc)
