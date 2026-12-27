@@ -1,11 +1,11 @@
 {
-  "adaptive-review/SKILL.md": "19c2b43fcd18231789c8a9e4ad92a9615ddd3629b6cc628783e68cf518edb087",
-  "adaptive-review/MOBILE.txt": "c2f042cc243c12e4901f8e24ef316ad1987e7fa3ecdeca5eb46efbc74ec09b57",
-  "gemini-mobile/SKILL.md": "a94b6fb3a10219fbed0d1b599e44f7bbc82934b0d455c5708cd39e15831c0bb3",
+  "adaptive-review/SKILL.md": "6db98c07d434f07a38681444c8fcb21edc8fccc58e02ee639ef6a0d7ab0fd8f9",
+  "adaptive-review/MOBILE.txt": "73fba02b946d0c0c06596153aa2702dd3459608e948993e6e450fa0e459a9236",
+  "gemini-mobile/SKILL.md": "0faf15019f7508e3564bf703f035e381b94c73ef903ef62d8749431ba3e5aca5",
   "adaptive-review/references/01-planning-and-sources.md": "8257b77b3c2a5fc993cb25115332f152f2070834c48d42067134315a018b1bf9",
   "adaptive-review/references/02-pedagogy-and-hints.md": "851c77632af13e270c7d1ebcf64fa0e986f1fc314592b4bd2f65915c49cadfcf",
   "adaptive-review/references/03-interactive-ui.md": "1ede32039cb6294bd155bff2ce78ad2267819da04d39d40930890f016fc70ca5",
-  "adaptive-review/references/04-assessment-and-mastery.md": "66dd291c967a5c447ef4a982fcf4abeed3f4ae5082357ad26d27a7c64959484f",
+  "adaptive-review/references/04-assessment-and-mastery.md": "2a055147bd4436a5046880e3ed9db39dca92a86798f514888f54687092fbc09b",
   "adaptive-review/references/05-progress-and-sprint.md": "9096b858301ad95664ef9c38aa32d042ab3ab0fc7a9d00d51c8fc36cd09cea37",
   "adaptive-review/references/06-memory-and-scheduling.md": "7ea2cc2f7c214524ce675e05d4a6e6a306cc3e95b3e231ddba77a59527eae584",
   "adaptive-review/references/07-learning-diagnostics.md": "0478f47fa78e5cfb69b67d42fe2013a52dfe83792a2957e65754af03cf639d2a",
@@ -15,5 +15,6 @@
   "adaptive-review/references/11-review-dashboard.md": "0e5ede6fbc00ae1ade3609b0f926401760983db2bfef2d5f846a22ed9c47c791",
   "adaptive-review/references/12-multi-course.md": "54cbecb072402198df538ed2a87ab5664de547479ccc4ba0b5654a9864e2346c",
   "adaptive-review/references/13-calculation-training.md": "b7e15a1418c39b694f258e08e3c303ef2246aa50b9d1ca5e9973abbf99078b2f",
-  "adaptive-review/references/14-material-manager.md": "c41d15a890c0a97a82bc5bee18c63bfca9f26363b2bf49fcd249e17d691a8c7a"
+  "adaptive-review/references/14-material-manager.md": "c41d15a890c0a97a82bc5bee18c63bfca9f26363b2bf49fcd249e17d691a8c7a",
+  "adaptive-review/references/15-blind-review.md": "752a113ca6846060aa6bd1998d8703226856b2c67414ee54d79c8865e07bd0fc"
 }

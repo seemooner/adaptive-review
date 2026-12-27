@@ -57,6 +57,57 @@ def scan_privacy_and_leaks(data):
     return findings
 
 
+# Blind review is an explicit allowlist, separate from exporting a full progress file.
+REVIEW_META_RE = re.compile(
+    r"(?:历史成绩|得分|原分|总分|评语|考号|班级|学校|邮箱|电话|地址|"
+    r"student\s*id|name|score|feedback)\s*[:：=][^\r\n，,；;。]*", re.I)
+REVIEW_PATTERNS = (EMAIL_RE, PHONE_RE, ID_CARD_RE, LABELED_PII_RE, REVIEW_META_RE)
+
+
+def scan_review_text(book):
+    """Use indices only. Even field contents such as reviewer handles are private."""
+    findings = scan_privacy_and_leaks(book["base"])
+
+    def visit(path, value):
+        if isinstance(value, dict):
+            for key, child in value.items():
+                visit(f"{path}.{key}", child)
+        elif isinstance(value, list):
+            for i, child in enumerate(value):
+                visit(f"{path}[{i}]", child)
+        elif isinstance(value, str):
+            findings.extend(_scan_text(path, value, check_leak=True))
+            if REVIEW_META_RE.search(value):
+                findings.append({"path": path, "category": "possible_identity_or_grade"})
+
+    visit("rubrics", book["rubrics"])
+    visit("entries", book["entries"])
+    return findings
+
+
+def blind_payload(question, answer, points, redactions, *, reviewed=False):
+    """No IDs, score history, reasons, reviewer data, metadata or network calls."""
+    check(reviewed is True, "请人工核对脱敏范围后再传 --reviewed")
+    check(isinstance(redactions, list) and all(isinstance(x, str) and x.strip() for x in redactions),
+          "额外遮盖词须为非空字符串数组")
+
+    def scrub(raw):
+        for token in sorted(redactions, key=len, reverse=True):
+            raw = raw.replace(token, "[已遮盖]")
+        for pattern in REVIEW_PATTERNS:
+            raw = pattern.sub("[已遮盖]", raw)
+        return raw
+
+    aliases = {p["point_id"]: f"P{i}" for i, p in enumerate(points, 1)}
+    rubric = [
+        dict(point_id=aliases[p["point_id"]], description=scrub(p["description"]),
+             points=p["points"], critical=p.get("critical", False),
+             depends_on=[aliases[k] for k in p.get("depends_on", [])])
+        for p in points
+    ]
+    return {"prompt": scrub(question["prompt"]), "rubric": rubric, "original_answer": scrub(answer)}
+
+
 def _format_findings(findings):
     if not findings:
         return "未发现明显敏感信息或泄题线索。"
