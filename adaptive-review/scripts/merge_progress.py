@@ -445,6 +445,8 @@ def plan_merge(left, right):
                     )
                 )
         ev, _, _ = _dedup_list(lt.get("evidence_attempt_ids"), rt.get("evidence_attempt_ids"))
+        # A newer disputed revision retains the submission, never its older evidence link.
+        ev = [aid for aid in ev if aid not in revised_aids or by_id[aid].get("grading_status") != "disputed"]
         if ev or "evidence_attempt_ids" in lt or "evidence_attempt_ids" in rt:
             lt["evidence_attempt_ids"] = ev
         for opt in ("independent_success_count", "delayed_success_count", "last_independent_success_at", "last_delayed_test_at"):

@@ -2,7 +2,9 @@
 
 [![CI](https://github.com/seemooner/adaptive-review/actions/workflows/ci.yml/badge.svg)](https://github.com/seemooner/adaptive-review/actions/workflows/ci.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![Release](https://img.shields.io/github/v/release/seemooner/adaptive-review)](https://github.com/seemooner/adaptive-review/releases/latest)
 
-**v1.4.0** · 面向大学课程学习、考试复习、真题训练和长期知识掌握的跨平台 AI Skill。
+**v1.5.0** 内部候选 · 主观题逐点核分、引文定位、独立复核与脱敏盲评。见[操作示例](adaptive-review/references/15-blind-review.md)和[开发记录](docs/v1.5-review-log.md)。
+
+以下 ZIP 与校验文件仍对应已发布的 **v1.4.0**。该版面向大学课程学习、考试复习、真题训练和长期知识掌握的跨平台 AI Skill。
 
 Adaptive Review is a modular, platform-aware study and exam-preparation skill with source indexing, guided learning, assessments and progress tracking.
 
@@ -22,7 +24,7 @@ Adaptive Review is a modular, platform-aware study and exam-preparation skill wi
 - 交互题组、独立题库、闪卡、计算与主观题答题卡。
 - 正式交卷与草稿分离，采分点批改、错因诊断、错题变式和历史原答保留。
 - 当场学习推进与跨日掌握分离；复习档案可备份和恢复。
-- 完整版含 14 个参考模块、5 个 HTML 模板、10 个可选 Python 工具（含 `evidence.py` 与 `grade_engine.py`）及测试。
+- 完整版含 15 个参考模块、5 个 HTML 模板、12 个可选 Python 模块（含 `review_book.py`）及测试。
 
 ## 快速开始
 

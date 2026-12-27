@@ -16,8 +16,12 @@ REQUIRED_CATEGORIES = {
     "mistake_variant",
     "delayed_review",
     "stop_training",
+    "subjective_review",
+    "blind_privacy",
 }
 REQUIRED_MATRIX_TOKENS = (
+    "review_book.py",
+    "15-blind-review.md",
     "mobile_backup.py",
     "convert_sheet.py",
     "merge_progress.py",

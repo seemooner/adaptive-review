@@ -1,9 +1,10 @@
 # 多端规则与能力对照表（Rule Matrix）
 
-本表用于核对 **Adaptive Review v1.4.0** 在五类运行面上的规则一致性与降级边界，配合 [synthetic-evals.json](../tools/synthetic-evals.json) 与 [eval_teaching.py](../tools/eval_teaching.py) 维护。修改规则时请同步更新本表并通过 `python tools/build.py --reviewed` 核验。
+本表用于核对 **Adaptive Review v1.5.0 内部候选** 在五类运行面上的规则一致性与降级边界，配合 [synthetic-evals.json](../tools/synthetic-evals.json) 与 [eval_teaching.py](../tools/eval_teaching.py) 维护。修改规则时请同步更新本表并通过 `python tools/build.py --reviewed` 核验。
 
 | 规则 / 能力域 | ChatGPT 完整版（`SKILL.md` + `references`） | ChatGPT 轻量版（`MOBILE.txt`） | Gemini 无代码版（`gemini-mobile/SKILL.md`） | 离线单文件 HTML（`assets/ui`） | 可选本地脚本（`scripts/*.py`） |
 | --- | --- | --- | --- | --- | --- |
+| 主观题复核 | 按 [模块 15](../adaptive-review/references/15-blind-review.md) 核对全文与逐点引文，独立复核 | 无脚本仅暂评，保留原答 | 自查不算独立，申诉转复核 | 只读取 1.3 快照，暂评与争议分不计入确认分，不读私有复核档案 | `subjective_review.py` 核验引用和依赖，`review_book.py` 仅本地回放和脱敏导出 |
 | 保存范围四档标注（`chat_only` / `page_memory` / `text_or_file_copy` / `verified_persistent`） | 按实际能力声明，不虚构持久保存 | 如实说明四档保存范围 | 默认 `no_code`；仅按实际可见范围声明 | 默认 `page_memory`；开启本机暂存后按课/版隔离 | 仅独占写本地文件并校验 |
 | 纯文本卡片与纵向评分（无宽表） | 模块 03 / 04 / 05 强制纯文本短行与纵向评分（含总分/有效满分/目标/依据） | 明确要求纵向分段、长公式换行、无宽表 | 明确要求纵向分段、纯文本短行续学卡 | 单列自适应 320–430 px，无横向溢出 | `mobile_backup.py` 生成纯文本短行续学卡 |
 | 分段备份与冲突暂停（`adaptive-review-mobile-text-1.2` / `1.3`） | 支持按 `[Q:题号]` 分段；`1.3` 含紧凑来源/状态/曝光位；缺段/冲突/降级暂停且原档不变 | 要求同会话/版本/段号 `k/N`，缺段或降级暂停 | 同步短行信封头、`1.3` 摘要位与冲突暂停规则 | 快照格式 `adaptive-ui-1.2`，看板兼容读取 `1.2` 与 `1.3` | `mobile_backup.py` 读写 `1.2`/`1.3` 并拦截 `format_downgrade`；`convert_sheet.py` 支持桥接 `1.2`/`1.3` |

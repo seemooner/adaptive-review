@@ -1,11 +1,13 @@
 ---
 name: adaptive-review-gemini-mobile
-description: 基于 Adaptive Review v1.4.0，在 Gemini 移动端与 NotebookLM 关联、无法执行脚本时进行资料驱动的课程学习、考试规划、题组检测、真题专项、计算强化、错题复测和进度恢复。单题和普通问答不启动整套流程。
+description: 基于 Adaptive Review v1.5.0，在 Gemini 移动端与 NotebookLM 关联、无法执行脚本时进行资料驱动的课程学习、考试规划、题组检测、真题专项、计算强化、错题复测和进度恢复。单题和普通问答不启动整套流程。
 ---
 
-# Adaptive Review v1.4.0 · Gemini Mobile 无代码适配版（智能资料管理）
+# Adaptive Review v1.5.0 · Gemini Mobile 无代码适配版（智能资料管理）
 
-本文件为独立入口，整合原版 13 个参考模块的核心行为，并新增智能资料管理。无需访问外部相对路径，无需执行 Python、JavaScript、HTML 或安装依赖。原版完整数据格式和工具保留在 Adaptive Review v1.4.0 主版本；本适配版不替代它。
+主观题逐点给出命中判断、原答引文和理由，未命中可无引文。看完整上下文，核对否定、反例和等价表达。无脚本仅暂评，不把自查当独立核验。临界晋级、关键分歧、引文不符或申诉转独立复核。冲突标 disputed，暂停相关晋级，不平均分数。盲评限人工复查过的脱敏题干、细则和原答，不附身份、成绩和评语，不自动外发。短回执不替代完整复核档案。
+
+本文件为内部候选的独立入口。无需访问外部相对路径，无需执行 Python、JavaScript、HTML 或安装依赖。原版完整数据格式和工具保留在 Adaptive Review v1.5.0 主版本；本适配版不替代它。
 
 ## 1. 运行能力与资料
 
