@@ -52,6 +52,16 @@ def collect_exposed(attempts):
     }
 
 
+VERIFIED_SOURCES = frozenset(("deterministic", "human_verified", "model_audited"))
+
+
+def check_grading_flags(source, status, revealed=False, phase=None):
+    if status == "verified" and source not in VERIFIED_SOURCES:
+        raise ValueError("评分来源不足以证明核验")
+    if revealed and phase == "none":
+        raise ValueError("已揭题但曝光阶段为未曝光")
+
+
 def collect_exposure_map(attempts, *, schema_version="1.2"):
     """Build phase-aware exposure maps separating pre/unknown vs post_submit exposure."""
     pre_or_unknown = {}
@@ -60,7 +70,7 @@ def collect_exposure_map(attempts, *, schema_version="1.2"):
         qid = a["question_id"]
         rnd = a["round"]
         phase = a.get("exposure_phase")
-        if schema_version == "1.2" or phase is None:
+        if schema_version == "1.2" or phase in (None, "none"):
             if a.get("answer_revealed"):
                 prev = pre_or_unknown.get(qid)
                 pre_or_unknown[qid] = rnd if prev is None else min(prev, rnd)
@@ -102,6 +112,7 @@ def resolve_grading_revisions(revisions, attempts_by_id, questions_by_id=None):
             raise ValueError("修订 ID 缺失或无效")
         if rid in seen_ids:
             raise ValueError(f"重复修订 ID: {rid}")
+        check_grading_flags(rev.get("eval_source"), rev.get("grading_status"))
         seen_ids.add(rid)
         if aid not in attempts_by_id:
             raise ValueError(f"修订指向不存在的作答: {aid}")
@@ -279,7 +290,7 @@ def evaluate_topic_evidence(
             aid,
         )
         if schema_version == "1.3":
-            if ev_status == "verified" and ev_source != "legacy_unknown":
+            if ev_status == "verified" and ev_source in VERIFIED_SOURCES:
                 verified_good.append(entry)
                 good.append(entry)
             elif ev_source == "legacy_unknown" and ev_status == "provisional":

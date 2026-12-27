@@ -6,6 +6,8 @@ import re
 import sys
 from pathlib import Path
 
+from evidence import check_grading_flags
+
 FORMAT = "adaptive-review-mobile-text-1.2"
 FORMAT_1_3 = "adaptive-review-mobile-text-1.3"
 SUPPORTED_FORMATS = (FORMAT, FORMAT_1_3)
@@ -195,6 +197,13 @@ def _doc_has_1_3_fields(doc: dict) -> bool:
     return False
 
 
+def _check_flags(source, status, revealed, phase):
+    try:
+        check_grading_flags(source, status, revealed, phase)
+    except ValueError as exc:
+        raise BackupConflictError("invalid_format", str(exc)) from exc
+
+
 def _validate_question(q: dict, state: str, *, fmt: str = FORMAT) -> None:
     if not isinstance(q, dict):
         raise BackupConflictError("invalid_format", "Question entry must be a dict")
@@ -259,6 +268,8 @@ def _validate_question(q: dict, state: str, *, fmt: str = FORMAT) -> None:
         raise BackupConflictError("invalid_format", f"Invalid answer_revealed for {qid}: {rev!r}")
     if fmt == FORMAT and (hl == 4) != rev:
         raise BackupConflictError("invalid_format", f"hint_level/answer_revealed mismatch for {qid}")
+    if fmt == FORMAT_1_3:
+        _check_flags(q.get("eval_source"), q.get("grading_status"), rev, q.get("exposure_phase"))
     if fmt == FORMAT_1_3 and "exposure_phase" in q and q["exposure_phase"] is not None:
         if q["exposure_phase"] not in EXPOSURE_PHASES:
             raise BackupConflictError("invalid_format", f"Invalid exposure_phase for {qid}: {q['exposure_phase']!r}")
@@ -443,6 +454,9 @@ def _validate_doc(doc: dict) -> None:
                 isinstance(k, str) and v in EXPOSURE_PHASES for k, v in exposure_phases.items()
             ):
                 raise BackupConflictError("invalid_format", f"Invalid history exposure_phases in round {hr}")
+            for qid in set(grading_statuses) | set(exposure_phases):
+                _check_flags(eval_sources.get(qid), grading_statuses.get(qid),
+                             answer_revealed.get(qid, False), exposure_phases.get(qid))
         for qid, st in statuses.items():
             if st not in ("pending", "submitted", "retested"):
                 raise BackupConflictError("invalid_format", f"Invalid history status for {qid}: {st!r}")

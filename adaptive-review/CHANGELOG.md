@@ -1,5 +1,7 @@
 # 1.4.0 · 2026-12-27
 
+- 看板拒绝越界、断链和快照不符的修订。档案和手机回执核对曝光与评分来源，争议考点暂停晋级。程序改分绑定题目及冻结版本，数值容差与舍入使用题目单位，超范围作答转复核，错误输出隐藏私有规则值。
+
 - **整合 `1.3.2` 兼容加固（PR #10 & PR #11）**：统一证据计算模块 `scripts/evidence.py`，校验与合并共用单一事实源；两端掌握度不一致时须有新增有效独立成功或跨日变式证据才能推进（阻断错答、受助、空答、揭题重做借尸还魂旧高等级）；核对同题组 `rubric_version`、`public_rules`、`target_points` 并保留旧档可选字段与左侧复习游标；强化网页快照回执校验、`mobile_backup_to_progress` 历史完整性检查与未知题号子集拦截。
 - **启用 Schema `1.3` 与修订链追溯**：新增 `assets/progress-schema-1.3.json` 与 `assets/progress-template-1.3.json`（保留 `1.2` 默认模板与严格隔离）；引入 `eval_source`、`grading_status`、`exposure_phase`（解绑 `hint_level == 4` 与 `answer_revealed`，区分 `pre_submit`/`post_submit`/`unknown`）及只追加 `grading_revisions` 修订链（`supersedes` 线性追溯、防环/分叉/跨作答冲突，支持合法更正后自动降级重算）。
 - **迁移、回执与看板双版本互通**：`migrate_progress.py` 新增 `1.2 → 1.3` 无损迁移（写后读盘复核，历史评分保守标为 `legacy_unknown + provisional`）；`mobile_backup.py` 支持 `adaptive-review-mobile-text-1.3` 紧凑摘要位（默认仍输出 `1.2`，拦截重明细字段与 `format_downgrade`）；`convert_sheet.py` 支持 `--schema 1.2|1.3` 与 `1.3` 回执桥接；`export_progress.py` 扩展扫描 `grading_revisions[].reason`；`dashboard.html` 提前兼容读取 `1.2` 与 `1.3` 并分列确认分与待核暂评/争议摘要。

@@ -4,6 +4,7 @@ import json
 import re
 import sys
 from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, ROUND_HALF_UP, localcontext
+from fractions import Fraction
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
@@ -138,19 +139,26 @@ def _is_num(val):
     return isinstance(val, (int, float, Decimal)) and not isinstance(val, bool)
 
 
+MAX_EXPONENT = 1000
+MAX_DIGITS = 1000
+
+
+def _in_range(value):
+    return (value.is_finite() and len(value.as_tuple().digits) <= MAX_DIGITS
+            and abs(value.as_tuple().exponent) <= MAX_EXPONENT
+            and abs(value.adjusted()) <= MAX_EXPONENT)
+
+
 def _to_decimal(val, label):
-    if isinstance(val, Decimal):
-        if not val.is_finite():
-            raise GradingContractError(f"Non-finite decimal in {label}: {val!r}")
-        return val
-    if isinstance(val, bool) or not isinstance(val, (int, float, str)):
-        raise GradingContractError(f"Invalid numeric value in {label}: {val!r}")
+    # Rule values are private, including malformed ones. Never echo raw input.
+    if isinstance(val, bool) or not isinstance(val, (int, float, Decimal, str)):
+        raise GradingContractError(f"Invalid numeric value in {label}")
     try:
         dec = Decimal(str(val).strip())
-    except InvalidOperation as exc:
-        raise GradingContractError(f"Invalid numeric value in {label}: {val!r}") from exc
-    if not dec.is_finite():
-        raise GradingContractError(f"Non-finite numeric value in {label}: {val!r}")
+    except (ValueError, InvalidOperation):
+        raise GradingContractError(f"Invalid numeric value in {label}") from None
+    if not _in_range(dec):
+        raise GradingContractError(f"Numeric value outside supported range in {label}")
     return dec
 
 
@@ -184,14 +192,10 @@ def _normalize_unit(raw_unit):
     return None
 
 
-def _convert_to_base(value, canonical_unit):
-    dim, scale, offset = UNIT_TABLE[canonical_unit]
-    with localcontext() as ctx:
-        ctx.prec = 34
-        if isinstance(scale, tuple):
-            num, den = scale
-            return dim, (value * num) / den + offset
-        return dim, value * scale + offset
+def _unit_transform(unit):
+    dim, scale, offset = UNIT_TABLE[unit]
+    factor = Fraction(scale[0]) / Fraction(scale[1]) if isinstance(scale, tuple) else Fraction(scale)
+    return dim, factor, Fraction(offset)
 
 
 def _parse_numeric_and_unit(raw_text, *, allow_percent=False):
@@ -201,6 +205,8 @@ def _parse_numeric_and_unit(raw_text, *, allow_percent=False):
     cleaned = raw_text.translate(_FULLWIDTH_TRANS).strip()
     if not cleaned:
         return None, None, "empty_answer"
+    if len(cleaned) > MAX_DIGITS + 64:
+        return None, None, "numeric_out_of_range"
     # Reject comma-grouped or formula-like multi-operator expressions safely
     m = NUMBER_PREFIX_RE.match(cleaned)
     if not m:
@@ -212,44 +218,51 @@ def _parse_numeric_and_unit(raw_text, *, allow_percent=False):
         if not re.fullmatch(r"[A-Za-z°℃Ωµμ²³23/]+", unit_raw):
             return None, None, "ambiguous_expression"
 
-    with localcontext() as ctx:
-        ctx.prec = 34
-        fm = FRACTION_RE.match(num_str)
-        sm = SCI_CROSS_RE.match(num_str)
+    # Bound exponents before arithmetic, including e/E and fraction notation.
+    fm = FRACTION_RE.match(num_str)
+    sm = SCI_CROSS_RE.match(num_str)
+    try:
         if fm:
-            numer = Decimal(fm.group(1))
-            denom = Decimal(fm.group(2))
+            numer, denom = Decimal(fm.group(1)), Decimal(fm.group(2))
             if denom == 0:
                 return None, None, "division_by_zero"
-            val = numer / denom
-        elif sm:
-            mantissa = Decimal(sm.group(1))
-            exp = int(sm.group(2))
-            if abs(exp) > 1000:
-                return None, None, "exponent_out_of_range"
-            val = mantissa * (Decimal(10) ** exp)
+            if not _in_range(numer) or not _in_range(denom):
+                return None, None, "numeric_out_of_range"
+            val = Fraction(numer) / Fraction(denom)
         else:
-            try:
-                val = Decimal(re.sub(r"\s+", "", num_str))
-            except InvalidOperation:
-                return None, None, "unparseable_numeric"
-        if not val.is_finite():
-            return None, None, "non_finite_numeric"
-        if pct:
-            if not allow_percent or unit_raw:
-                return None, None, "unsupported_percent"
-            val = val / Decimal(100)
+            if sm:
+                exp = int(sm.group(2))
+                if abs(exp) > MAX_EXPONENT:
+                    return None, None, "exponent_out_of_range"
+                literal = sm.group(1) + "e" + str(exp)
+            else:
+                literal = re.sub(r"\s+", "", num_str)
+            dec = Decimal(literal)
+            if not _in_range(dec):
+                return None, None, "numeric_out_of_range"
+            val = Fraction(dec)
+    except (InvalidOperation, ValueError, OverflowError):
+        return None, None, "unparseable_numeric"
+    if pct:
+        if not allow_percent or unit_raw:
+            return None, None, "unsupported_percent"
+        val /= 100
     return val, unit_raw, None
 
 
-def _round_decimal(val, decimals, mode_name):
-    mode = ROUNDING_MODES.get(mode_name or "ROUND_HALF_UP")
-    if mode is None:
-        raise GradingContractError(f"Unsupported rounding_mode: {mode_name!r}")
-    quant = Decimal(1) if decimals == 0 else Decimal("1e-" + str(decimals))
-    with localcontext() as ctx:
-        ctx.prec = 34
-        return val.quantize(quant, rounding=mode)
+def _round_value(value, decimals, mode):
+    # Round exactly once, even at a half-way boundary after a rational conversion.
+    factor = 10 ** decimals
+    scaled = value * factor
+    if abs(scaled) >= 10 ** 34:
+        raise OverflowError
+    whole, remainder = divmod(abs(scaled.numerator), scaled.denominator)
+    twice = 2 * remainder
+    if twice > scaled.denominator or (
+        twice == scaled.denominator and (mode == "ROUND_HALF_UP" or whole % 2)
+    ):
+        whole += 1
+    return Fraction(-whole if value < 0 else whole, factor)
 
 
 def _validate_criteria(qid, q_pts, criteria):
@@ -321,6 +334,14 @@ def validate_rubric(rubric):
             raise GradingContractError(f"Question {qid} requires either rule or criteria")
         if has_criteria:
             _validate_criteria(qid, pts, q["criteria"])
+            for criterion in q["criteria"]:
+                if criterion.get("type", qtype) in ("numeric", "calculation"):
+                    for name in ("rule", "carry_forward_rule"):
+                        rule = criterion.get(name)
+                        if isinstance(rule, dict) and rule.get("rule_type") != "manual_or_semantic":
+                            _numeric_parameters(qid, rule, _to_decimal(criterion["points"], "criterion.points"))
+        elif qtype in ("numeric", "calculation") and q["rule"].get("rule_type") != "manual_or_semantic":
+            _numeric_parameters(qid, q["rule"], pts)
     return rubric
 
 
@@ -388,9 +409,10 @@ def _graded_result(qid, score_dec, max_pts, error_types, public_feedback, criter
     }
 
 
-def _grade_numeric_rule(qid, rule, raw_answer, max_pts, *, reveal_answer=False):
-    if rule.get("rule_type") == "manual_or_semantic":
-        return _unresolved_result(qid, max_pts, "manual_or_semantic")
+def _numeric_parameters(qid, rule, max_pts):
+    for field in ("allow_percent", "require_unit", "round_before_compare"):
+        if field in rule and type(rule[field]) is not bool:
+            raise GradingContractError(f"Invalid {field} for {qid}")
     if "expected" not in rule:
         raise GradingContractError(f"Numeric rule for {qid} missing expected value")
     expected = _to_decimal(rule["expected"], f"{qid}.rule.expected")
@@ -398,10 +420,6 @@ def _grade_numeric_rule(qid, rule, raw_answer, max_pts, *, reveal_answer=False):
     expected_unit = None
     if expected_unit_raw is not None and str(expected_unit_raw).strip() != "":
         expected_unit = _normalize_unit(str(expected_unit_raw))
-        if expected_unit is None:
-            return _unresolved_result(qid, max_pts, "unsupported_unit")
-    allow_percent = bool(rule.get("allow_percent", expected_unit is None))
-    require_unit = bool(rule.get("require_unit", expected_unit is not None))
     abs_tol = _to_decimal(rule["abs_tol"], f"{qid}.rule.abs_tol") if rule.get("abs_tol") is not None else None
     rel_tol = _to_decimal(rule["rel_tol"], f"{qid}.rule.rel_tol") if rule.get("rel_tol") is not None else None
     if abs_tol is not None and abs_tol < 0:
@@ -409,70 +427,65 @@ def _grade_numeric_rule(qid, rule, raw_answer, max_pts, *, reveal_answer=False):
     if rel_tol is not None and rel_tol < 0:
         raise GradingContractError(f"Negative rel_tol for {qid}")
     rounding_decimals = rule.get("rounding_decimals")
-    if rounding_decimals is not None and (type(rounding_decimals) is not int or rounding_decimals < 0):
+    if rounding_decimals is not None and (type(rounding_decimals) is not int or not 0 <= rounding_decimals <= 34):
         raise GradingContractError(f"Invalid rounding_decimals for {qid}")
     rounding_mode = rule.get("rounding_mode", "ROUND_HALF_UP")
-    round_before = bool(rule.get("round_before_compare", False))
+    if not isinstance(rounding_mode, str) or rounding_mode not in ROUNDING_MODES:
+        raise GradingContractError(f"Invalid rounding_mode for {qid}")
+    if rule.get("missing_unit_score") is not None and rule.get("unit_penalty") is not None:
+        raise GradingContractError(f"Conflicting unit scoring rules for {qid}")
     missing_unit_score = None
     if rule.get("missing_unit_score") is not None:
         missing_unit_score = _to_decimal(rule["missing_unit_score"], f"{qid}.rule.missing_unit_score")
     elif rule.get("unit_penalty") is not None:
-        missing_unit_score = max(Decimal(0), max_pts - _to_decimal(rule["unit_penalty"], f"{qid}.rule.unit_penalty"))
+        missing_unit_score = max_pts - _to_decimal(rule["unit_penalty"], f"{qid}.rule.unit_penalty")
+    if missing_unit_score is not None and not 0 <= missing_unit_score <= max_pts:
+        raise GradingContractError(f"Invalid unit penalty or missing-unit score for {qid}")
 
+    return expected, expected_unit, abs_tol, rel_tol, missing_unit_score
+
+
+def _grade_numeric_rule(qid, rule, raw_answer, max_pts, *, reveal_answer=False):
+    expected, expected_unit, abs_tol, rel_tol, missing_unit_score = _numeric_parameters(qid, rule, max_pts)
+    expected_unit_raw = rule.get("unit")
+    allow_percent = rule.get("allow_percent", expected_unit is None)
+    require_unit = rule.get("require_unit", expected_unit is not None)
+    if expected_unit is None and expected_unit_raw is not None and str(expected_unit_raw).strip():
+        return _unresolved_result(qid, max_pts, "unsupported_unit")
     actual_val, actual_unit_raw, parse_err = _parse_numeric_and_unit(raw_answer, allow_percent=allow_percent)
     if parse_err is not None:
         if parse_err == "empty_answer":
             return _graded_result(qid, Decimal(0), max_pts, ["knowledge_gap"], "未作答。")
         return _unresolved_result(qid, max_pts, parse_err)
 
-    unit_missing = False
-    if expected_unit is not None:
-        exp_dim, exp_base = _convert_to_base(expected, expected_unit)
-        if not actual_unit_raw:
-            if require_unit:
-                unit_missing = True
-                act_base = actual_val
-                # Scale naked value into expected unit before checking numeric correctness
-                _, act_base = _convert_to_base(actual_val, expected_unit)
-            else:
-                _, act_base = _convert_to_base(actual_val, expected_unit)
-        else:
-            actual_unit = _normalize_unit(actual_unit_raw)
-            if actual_unit is None:
-                return _unresolved_result(qid, max_pts, "unsupported_unit")
-            act_dim, act_base = _convert_to_base(actual_val, actual_unit)
-            if act_dim != exp_dim:
-                return _graded_result(qid, Decimal(0), max_pts, ["unit_dimension_error"], "单位量纲不符。")
-    else:
-        if actual_unit_raw:
-            actual_unit = _normalize_unit(actual_unit_raw)
-            if actual_unit is None:
-                return _unresolved_result(qid, max_pts, "unsupported_unit")
+    # Convert the answer into the rule's unit. Offsets apply to values, never to tolerances.
+    unit_missing = expected_unit is not None and not actual_unit_raw and require_unit
+    if actual_unit_raw:
+        actual_unit = _normalize_unit(actual_unit_raw)
+        if actual_unit is None:
+            return _unresolved_result(qid, max_pts, "unsupported_unit")
+        if expected_unit is None or UNIT_TABLE[actual_unit][0] != UNIT_TABLE[expected_unit][0]:
             return _graded_result(qid, Decimal(0), max_pts, ["unit_dimension_error"], "单位量纲不符。")
-        exp_base = expected
-        act_base = actual_val
+        _, scale, offset = _unit_transform(actual_unit)
+        _, target_scale, target_offset = _unit_transform(expected_unit)
+        actual_val = (actual_val * scale + offset - target_offset) / target_scale
 
-    if rounding_decimals is not None and round_before:
-        exp_cmp = _round_decimal(exp_base, rounding_decimals, rounding_mode)
-        act_cmp = _round_decimal(act_base, rounding_decimals, rounding_mode)
-    else:
-        exp_cmp = exp_base
-        act_cmp = act_base
+    exp_cmp, act_cmp = Fraction(expected), actual_val
+    rounding_decimals = rule.get("rounding_decimals")
+    if rounding_decimals is not None and rule.get("round_before_compare", False):
+        rounding_mode = rule.get("rounding_mode", "ROUND_HALF_UP")
+        try:
+            exp_cmp = _round_value(exp_cmp, rounding_decimals, rounding_mode)
+        except OverflowError:
+            raise GradingContractError(f"Expected value cannot be rounded for {qid}") from None
+        try:
+            act_cmp = _round_value(act_cmp, rounding_decimals, rounding_mode)
+        except OverflowError:
+            return _unresolved_result(qid, max_pts, "rounding_out_of_range")
 
-    with localcontext() as ctx:
-        ctx.prec = 34
-        diff = abs(act_cmp - exp_cmp)
-        if abs_tol is None and rel_tol is None:
-            matched = diff == 0
-        else:
-            matched = False
-            if abs_tol is not None and diff <= abs_tol:
-                matched = True
-            if not matched and rel_tol is not None:
-                if exp_cmp == 0:
-                    matched = diff == 0
-                else:
-                    matched = diff <= abs(exp_cmp) * rel_tol
+    diff = abs(act_cmp - exp_cmp)
+    matched = (diff == 0 or (abs_tol is not None and diff <= Fraction(abs_tol))
+               or (rel_tol is not None and diff <= abs(exp_cmp) * Fraction(rel_tol)))
 
     if not matched:
         errs = ["arithmetic_or_substitution"]
@@ -526,7 +539,7 @@ def _grade_rule_item(qid, qtype, rule, raw_answer, max_pts, *, reveal_answer=Fal
             raise GradingContractError(f"multiple_choice key not in options for {qid}")
         policy = rule.get("scoring_policy", "all_or_nothing")
         if policy not in ("all_or_nothing", "partial_no_wrong"):
-            raise GradingContractError(f"Unsupported multiple_choice scoring_policy: {policy!r}")
+            raise GradingContractError(f"Unsupported multiple_choice scoring_policy for {qid}")
         tokens, err = _parse_choice_tokens(raw_answer, multi=True)
         if err:
             return _unresolved_result(qid, max_pts, err)
@@ -683,6 +696,8 @@ def grade_quiz(rubric, submissions, *, reveal_answer=False):
         q_pts = _to_decimal(q["points"], f"{qid}.points")
         total_max_score += q_pts
         res = grade_question(q, submissions.get(qid, ""), reveal_answer=reveal_answer)
+        for key in ("quiz_id", "quiz_revision", "rubric_version"):
+            res[key] = rubric[key]
         results.append(res)
         if res["outcome"] == "graded":
             confirmed_score += _to_decimal(res["score"], f"{qid}.score")
@@ -691,7 +706,7 @@ def grade_quiz(rubric, submissions, *, reveal_answer=False):
             pending_points += q_pts
             unresolved_ids.append(qid)
 
-    final_total = _format_score(confirmed_score) if pending_points == 0 else None
+    final_total = None if unresolved_ids else _format_score(confirmed_score)
     coverage = round((len(rubric["questions"]) - len(unresolved_ids)) / len(rubric["questions"]), 6)
     return {
         "rubric_version": rubric["rubric_version"],
@@ -717,12 +732,37 @@ def build_grading_revision(
     rubric_version,
     recorded_at,
     reason="确定性程序评分",
+    quiz=None,
 ):
     """Build a Schema 1.3 grading_revisions entry from a graded deterministic result."""
-    if not isinstance(attempt, dict) or not attempt.get("id"):
+    if not isinstance(attempt, dict) or not attempt.get("id") or attempt.get("status") not in ("submitted", "retested"):
         raise GradingContractError("Valid attempt dict with id is required")
     if not isinstance(grade_result, dict) or grade_result.get("outcome") != "graded":
         raise GradingContractError("Cannot build grading revision from unresolved grade result")
+    if (not attempt.get("question_id") or grade_result.get("question_id") != attempt["question_id"]
+            or grade_result.get("eval_source") != EVAL_SOURCE
+            or grade_result.get("grading_status") != GRADING_STATUS):
+        raise GradingContractError("Result does not match the attempt or verified scoring source")
+    score, maximum = grade_result.get("score"), grade_result.get("max_score")
+    if not _is_num(score) or not _is_num(maximum):
+        raise GradingContractError("Invalid result score")
+    if not 0 <= _to_decimal(score, "score") <= _to_decimal(maximum, "max_score"):
+        raise GradingContractError("Invalid result score")
+    if not _is_num(attempt.get("max_score")) or maximum != attempt["max_score"]:
+        raise GradingContractError("Attempt and result maxima differ")
+    if not isinstance(rubric_version, str) or not rubric_version.strip():
+        raise GradingContractError("A frozen rubric version is required")
+    if grade_result.get("rubric_version", rubric_version) != rubric_version:
+        raise GradingContractError("Result rubric version differs")
+    if quiz is not None or "quiz_id" in grade_result or "quiz_revision" in grade_result:
+        if (not isinstance(quiz, dict) or not quiz.get("id")
+                or grade_result.get("quiz_id") != quiz["id"]
+                or type(grade_result.get("quiz_revision")) is not int
+                or grade_result["quiz_revision"] != quiz.get("revision")
+                or rubric_version != quiz.get("rubric_version")
+                or not any(q["id"] == attempt["question_id"] and q["points"] == maximum
+                           for q in quiz.get("questions", []))):
+            raise GradingContractError("Result does not match the frozen quiz")
     if not isinstance(revision_id, str) or not revision_id.strip():
         raise GradingContractError("revision_id must be a non-empty string")
     if supersedes is not None and (not isinstance(supersedes, str) or not supersedes.strip()):
@@ -769,8 +809,11 @@ def main(argv=None):
         else:
             print(rendered, end="")
         return 0
-    except (ValueError, OSError, json.JSONDecodeError) as exc:
-        print(f"未完成: {exc}", file=sys.stderr)
+    except GradingContractError:
+        print("未完成: 评分规则无效，请核对题号、分值与规则字段。", file=sys.stderr)
+        return 1
+    except (ValueError, OSError, TypeError, ArithmeticError, AttributeError):
+        print("未完成: 请检查文件、输入格式及评分规则。", file=sys.stderr)
         return 1
 
 

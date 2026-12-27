@@ -49,12 +49,6 @@ def _att_immutable_fields(att):
     }
 
 
-def _attempt_can_promote_1_3(att, active_rev=None):
-    src = active_rev["eval_source"] if active_rev else att.get("eval_source")
-    st = active_rev["grading_status"] if active_rev else att.get("grading_status")
-    return st == "verified" and src not in (None, "legacy_unknown", "self_reported")
-
-
 def _dedup_list(left_items, right_items):
     out = []
     dups = 0
@@ -368,6 +362,10 @@ def plan_merge(left, right):
     topics_by_id = {t["id"]: deepcopy(t) for t in l_doc["topics"]}
     topic_order = [t["id"] for t in l_doc["topics"]]
     topic_revised_ev = {}
+    disputed_topics = {
+        tid for a in merged_attempts if a.get("grading_status") == "disputed"
+        for tid in all_questions_by_id[a["question_id"]]["topic_ids"]
+    }
     for rt in r_doc["topics"]:
         tid = rt["id"]
         if tid not in topics_by_id:
@@ -391,10 +389,26 @@ def plan_merge(left, right):
         l_shared_ev = {aid for aid in l_ev if aid in r_attempts}
         r_shared_ev = {aid for aid in r_ev if aid in l_attempts}
         shared_diff = l_shared_ev ^ r_shared_ev
-        has_rev_on_topic = bool(is_1_3 and (revised_aids & (set(l_ev) | set(r_ev))))
-        if has_rev_on_topic:
-            topic_revised_ev[tid] = True
-        if shared_diff and not (is_1_3 and shared_diff <= revised_aids):
+        changed_support = set()
+        level_changed = False
+        if revised_aids.intersection(l_ev + r_ev):
+            # Compare identical evidence IDs on both sides. A verifier change,
+            # a hint or an unrelated correction cannot justify a higher level.
+            common = dict(lt, evidence_attempt_ids=sorted(l_shared_ev | r_shared_ev))
+            before = evaluate_topic_evidence(common, l_attempts, l_questions_by_id, l_exposed,
+                                             revisions=l_revs_list, schema_version=ver)
+            after = evaluate_topic_evidence(common, r_attempts, r_questions_by_id, r_exposed,
+                                            revisions=r_revs_list, schema_version=ver)
+            for key in ("good", "verified_good"):
+                changed_support.update(revised_aids.intersection(
+                    {item[3] for item in before[key]} ^ {item[3] for item in after[key]}))
+            if changed_support:
+                topic_revised_ev[tid] = True
+                level = max((lt["mastery"], rt["mastery"]), key=MASTERY_RANK.get)
+                if level in ("proficient", "mastered"):
+                    key = "verified_delayed" if level == "mastered" else "verified_good"
+                    level_changed = bool(before[key]) != bool(after[key])
+        if not shared_diff <= changed_support:
             conflicts.append(
                 dict(
                     code="evidence_conflict",
@@ -416,7 +430,10 @@ def plan_merge(left, right):
                     lt, l_attempts, l_questions_by_id, l_exposed, r_attempts,
                     revisions=l_revs_list, schema_version=ver,
                 )
-            if has_rev_on_topic or supported:
+            if tid in disputed_topics:
+                # Keep all submissions but freeze automatic advancement until review.
+                lt["mastery"] = min((lt["mastery"], rt["mastery"]), key=MASTERY_RANK.get)
+            elif level_changed or supported:
                 lt["mastery"] = higher["mastery"]
             else:
                 conflicts.append(

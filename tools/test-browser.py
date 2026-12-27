@@ -353,6 +353,27 @@ class BrowserTests(unittest.TestCase):
             self.button(page, "开启本机暂存", "mobile-390")
             expect(page.locator("#notice")).to_contain_text("不可用")
 
+    def test_dashboard_revision_integrity(self):
+        record = json.loads((UI.parent / "progress-template-1.3.json").read_text(encoding="utf8"))
+        record["quiz"] = {"questions": [{"id": "q", "points": 1}, {"id": "b", "points": 1}]}
+        grade = dict(score=1, max_score=1, grading_basis="simulated_rubric",
+                     eval_source="deterministic", grading_status="verified")
+        record["attempts"] = [
+            dict(grade, id=qid, question_id=qid, round=1, status="submitted",
+                 answer_revealed=False, exposure_phase="none", hint_level=0)
+            for qid in ("q", "b")]
+        rev = dict(grade, revision_id="r1", attempt_id="q", supersedes=None,
+                   reason="checked", recorded_at="2026-12-26T00:00:00Z")
+        record["grading_revisions"] = [rev]
+        with self.demo("dashboard", "mobile-390") as page:
+            self.import_backup(page, record)
+            expect(page.locator("main")).to_contain_text("2 / 2 分")
+            for change in (dict(score=99, max_score=99), dict(supersedes="missing", score=0),
+                           dict(score=0), dict(eval_source="model_single")):
+                self.import_backup(page, dict(record, grading_revisions=[dict(rev, **change)]))
+                expect(page.locator("#notice")).to_contain_text("文件不匹配")
+                expect(page.locator("main")).to_contain_text("2 / 2 分")
+
     def test_dashboard(self):
         for mode in VIEWPORTS:
             with self.subTest(viewport=mode), self.demo("dashboard", mode) as page:

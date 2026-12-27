@@ -230,10 +230,10 @@ class Schema13Tests(unittest.TestCase):
 
     def test_scenario_02_superseded_revision_downgrades_mastered(self):
         left = sample_1_3()
-        left["attempts"][1].update(eval_source="model_single", grading_status="verified")
+        left["attempts"][1].update(eval_source="model_audited", grading_status="verified")
         left["grading_revisions"] = [
             _rev("rev-a1-1", "a1", None, 1, source="deterministic", status="verified", reason="初评", at="2026-10-01T01:01:00Z"),
-            _rev("rev-a2-1", "a2", None, 1, source="model_single", status="verified", reason="初评满分", at="2026-10-02T01:01:00Z"),
+            _rev("rev-a2-1", "a2", None, 1, source="model_audited", status="verified", reason="初评满分", at="2026-10-02T01:01:00Z"),
         ]
         validate(left)
 

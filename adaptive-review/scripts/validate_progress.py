@@ -3,6 +3,7 @@ import json, sys
 from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 from evidence import (
+    check_grading_flags,
     collect_exposed,
     collect_exposure_map,
     parse_iso_datetime,
@@ -80,6 +81,9 @@ def validate(d):
             check((a['hint_level']==4)==a['answer_revealed'],'揭题标志不符')
         if a['status']=='draft':
             check(active and key[0] in active['question_order'],'草稿不在当前题组')
+        if ver == "1.3":
+            check_grading_flags(a.get('eval_source'), a.get('grading_status'),
+                                a['answer_revealed'], a['exposure_phase'])
         score=a.get('score')
         if score is not None:
             check(0<=score<=questions[key[0]]['points']==a.get('max_score'),'分数越界')
@@ -123,6 +127,11 @@ def validate(d):
     if ver == '1.3':
         revisions = d.get('grading_revisions')
         resolved = resolve_grading_revisions(revisions, attempts, questions)
+        frozen = {q['id']: quiz.get('rubric_version') for quiz in quizzes for q in quiz['questions']}
+        for rev in revisions or []:
+            version = frozen[attempts[rev['attempt_id']]['question_id']]
+            if version is not None and rev.get('rubric_version') is not None:
+                check(rev['rubric_version'] == version, '修订与冻结评分版本不符')
         for aid, active_rev in resolved['active_by_attempt'].items():
             a = attempts[aid]
             check(
